@@ -32,6 +32,7 @@ function createSmtpTransporter() {
   });
 }
 
+
 export async function sendLeadEnquiryEmails(data: LeadEnquiryEmailPayload) {
   try {
     const customerEmail = generateCustomerWelcomeEmail(data);

@@ -1,11 +1,10 @@
 "use client";
 
 import { useState } from "react";
-import { Search, Plus, UserPlus, Sparkles, Building, Bell, Menu } from "lucide-react";
+import { Search, Sparkles, Building, Bell, Menu } from "lucide-react";
 import { SessionUser, ROLE_LABELS } from "@/lib/rbac";
 import { RoleSwitcherModal } from "./RoleSwitcherModal";
 import { GlobalSearchModal } from "./GlobalSearchModal";
-import { UrbanGaonEnquiryModal } from "../leads/UrbanGaonEnquiryModal";
 
 interface Props {
   user: SessionUser;
@@ -16,8 +15,6 @@ interface Props {
 export function Navbar({ user, projects, onToggleMobileMenu }: Props) {
   const [roleModalOpen, setRoleModalOpen] = useState(false);
   const [searchModalOpen, setSearchModalOpen] = useState(false);
-  const [newLeadModalOpen, setNewLeadModalOpen] = useState(false);
-  const [newCustomerModalOpen, setNewCustomerModalOpen] = useState(false);
   const roleBadge = ROLE_LABELS[user.role] || ROLE_LABELS.ADMIN;
 
   return (
@@ -57,32 +54,8 @@ export function Navbar({ user, projects, onToggleMobileMenu }: Props) {
           </button>
         </div>
 
-        {/* Right: Quick Actions, Role Badge & Notifications */}
+        {/* Right: Role Badge & Notifications */}
         <div className="flex items-center gap-1.5 sm:gap-2.5">
-          {/* Quick Action Button: New Customer */}
-          <button
-            type="button"
-            onClick={() => setNewCustomerModalOpen(true)}
-            className="flex items-center gap-1.5 px-2.5 sm:px-3.5 py-1.5 text-xs font-semibold bg-emerald-600 hover:bg-emerald-700 active:scale-95 text-white rounded-xl shadow-xs transition cursor-pointer"
-            title="New Customer"
-          >
-            <UserPlus className="w-3.5 h-3.5" />
-            <span className="hidden md:inline">New Customer</span>
-            <span className="hidden sm:inline md:hidden">Customer</span>
-          </button>
-
-          {/* Quick Action Button: Opens Official UrbanGaon Lead Enquiry Form */}
-          <button
-            type="button"
-            onClick={() => setNewLeadModalOpen(true)}
-            className="flex items-center gap-1.5 px-2.5 sm:px-3.5 py-1.5 text-xs font-semibold bg-[#3B8CFF] hover:bg-[#2570E8] active:scale-95 text-white rounded-xl shadow-xs transition cursor-pointer"
-            title="New Lead"
-          >
-            <Plus className="w-4 h-4" />
-            <span className="hidden md:inline">New Lead</span>
-            <span className="hidden sm:inline md:hidden">Lead</span>
-          </button>
-
           {/* Role Persona Switcher Pill */}
           <button
             onClick={() => setRoleModalOpen(true)}
@@ -121,24 +94,6 @@ export function Navbar({ user, projects, onToggleMobileMenu }: Props) {
       <GlobalSearchModal
         isOpen={searchModalOpen}
         onClose={() => setSearchModalOpen(false)}
-      />
-
-      {/* UrbanGaon Customer Registration Form Modal */}
-      <UrbanGaonEnquiryModal
-        isOpen={newCustomerModalOpen}
-        onClose={() => setNewCustomerModalOpen(false)}
-        projects={projects}
-        formType="customer"
-        title="UrbanGaon Customer Registration Form"
-      />
-
-      {/* UrbanGaon Lead Enquiry Form Modal */}
-      <UrbanGaonEnquiryModal
-        isOpen={newLeadModalOpen}
-        onClose={() => setNewLeadModalOpen(false)}
-        projects={projects}
-        formType="lead"
-        title="UrbanGaon Customer Enquiry Form"
       />
     </>
   );
