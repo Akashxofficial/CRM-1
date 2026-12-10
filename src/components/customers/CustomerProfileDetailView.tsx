@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import {
   ChevronLeft,
   Edit2,
@@ -86,16 +86,16 @@ export function CustomerProfileDetailView({
   const [editEmail, setEditEmail] = useState(customer.email);
   const [editBillingEmail, setEditBillingEmail] = useState(customer.billingEmail);
 
-  // Payment Plan Milestones (Exact data from screenshot)
+  // Payment Plan Milestones (UrbanGaon Axio Construction Linked Plan)
   const [milestones, setMilestones] = useState<MilestoneItem[]>([
     {
       id: "m-1",
       index: 1,
-      title: "On Booking/Token",
+      title: "At the time of Booking",
       status: "Partial",
-      amount: 5000000,
+      amount: 1000000,
       paidAmount: 50000,
-      dueAmount: 4950000,
+      dueAmount: 950000,
       dueDate: "24 Aug 2026",
       raised: true,
       emailed: true,
@@ -103,39 +103,39 @@ export function CustomerProfileDetailView({
     {
       id: "m-2",
       index: 2,
-      title: "On Foundation",
+      title: "45 Days from Booking",
       status: "Unpaid",
-      amount: 750000,
+      amount: 500000,
       raised: false,
     },
     {
       id: "m-3",
       index: 3,
-      title: "On Slab / Structure",
+      title: "At Commencement of work",
       status: "Unpaid",
-      amount: 1000000,
+      amount: 500000,
       raised: false,
     },
     {
       id: "m-4",
       index: 4,
-      title: "On Brickwork",
+      title: "On Completion of Foundation work",
       status: "Unpaid",
-      amount: 750000,
+      amount: 500000,
       raised: false,
     },
     {
       id: "m-5",
       index: 5,
-      title: "On Plaster / Finishing",
+      title: "On Casting of Stilt Floor roof",
       status: "Unpaid",
-      amount: 750000,
+      amount: 500000,
       raised: false,
     },
     {
       id: "m-6",
       index: 6,
-      title: "On Possession",
+      title: "On Casting of 1st Floor roof",
       status: "Unpaid",
       amount: 500000,
       raised: false,
@@ -143,19 +143,145 @@ export function CustomerProfileDetailView({
     {
       id: "m-7",
       index: 7,
-      title: "On Booking",
-      status: "Partial",
+      title: "On Casting of 2nd Floor roof",
+      status: "Unpaid",
       amount: 500000,
-      paidAmount: 50000,
-      dueAmount: 450000,
       raised: false,
     },
     {
       id: "m-8",
       index: 8,
-      title: "On Agreement",
+      title: "On Casting of 3rd Floor roof",
       status: "Unpaid",
-      amount: 750000,
+      amount: 500000,
+      raised: false,
+    },
+    {
+      id: "m-9",
+      index: 9,
+      title: "On Casting of 4th Floor roof",
+      status: "Unpaid",
+      amount: 500000,
+      raised: false,
+    },
+    {
+      id: "m-10",
+      index: 10,
+      title: "On Casting of 5th Floor roof",
+      status: "Unpaid",
+      amount: 500000,
+      raised: false,
+    },
+    {
+      id: "m-11",
+      index: 11,
+      title: "On Casting of 6th Floor roof",
+      status: "Unpaid",
+      amount: 500000,
+      raised: false,
+    },
+    {
+      id: "m-12",
+      index: 12,
+      title: "On Casting of 7th Floor roof",
+      status: "Unpaid",
+      amount: 500000,
+      raised: false,
+    },
+    {
+      id: "m-13",
+      index: 13,
+      title: "On Casting of 8th Floor roof",
+      status: "Unpaid",
+      amount: 500000,
+      raised: false,
+    },
+    {
+      id: "m-14",
+      index: 14,
+      title: "On Casting of 9th Floor roof",
+      status: "Unpaid",
+      amount: 500000,
+      raised: false,
+    },
+    {
+      id: "m-15",
+      index: 15,
+      title: "On Casting of 10th Floor roof",
+      status: "Unpaid",
+      amount: 250000,
+      raised: false,
+    },
+    {
+      id: "m-16",
+      index: 16,
+      title: "On Casting of 11th Floor roof",
+      status: "Unpaid",
+      amount: 250000,
+      raised: false,
+    },
+    {
+      id: "m-17",
+      index: 17,
+      title: "On Casting of 12th Floor roof",
+      status: "Unpaid",
+      amount: 250000,
+      raised: false,
+    },
+    {
+      id: "m-18",
+      index: 18,
+      title: "On Casting of 13th Floor roof",
+      status: "Unpaid",
+      amount: 250000,
+      raised: false,
+    },
+    {
+      id: "m-19",
+      index: 19,
+      title: "On Casting of 14th Floor roof",
+      status: "Unpaid",
+      amount: 250000,
+      raised: false,
+    },
+    {
+      id: "m-20",
+      index: 20,
+      title: "On Casting of 15th Floor roof",
+      status: "Unpaid",
+      amount: 250000,
+      raised: false,
+    },
+    {
+      id: "m-21",
+      index: 21,
+      title: "On Casting of 16th Floor roof",
+      status: "Unpaid",
+      amount: 250000,
+      raised: false,
+    },
+    {
+      id: "m-22",
+      index: 22,
+      title: "On Casting of 17th Floor roof",
+      status: "Unpaid",
+      amount: 250000,
+      raised: false,
+    },
+    {
+      id: "m-23",
+      index: 23,
+      title: "On Casting of 18th Floor roof",
+      status: "Unpaid",
+      amount: 250000,
+      raised: false,
+    },
+    {
+      id: "m-24",
+      index: 24,
+      title: "On Casting of 19th Floor roof",
+      status: "Unpaid",
+      amount: 250000,
       raised: false,
     },
   ]);
@@ -201,10 +327,59 @@ export function CustomerProfileDetailView({
   ]);
   const [uploadSuccess, setUploadSuccess] = useState(false);
 
-  // Active Payment Modal / Demand Letter
+  // Active Payment Modal / Demand Letter / Email / Edit
   const [payingMilestone, setPayingMilestone] = useState<MilestoneItem | null>(null);
   const [demandLetterMilestone, setDemandLetterMilestone] = useState<MilestoneItem | null>(null);
+  const [emailingMilestone, setEmailingMilestone] = useState<MilestoneItem | null>(null);
+  const [editingMilestone, setEditingMilestone] = useState<MilestoneItem | null>(null);
+  const [emailTo, setEmailTo] = useState("");
+  const [emailSubject, setEmailSubject] = useState("");
+  const [emailBody, setEmailBody] = useState("");
+  const [editMilestoneTitle, setEditMilestoneTitle] = useState("");
+  const [editMilestoneAmount, setEditMilestoneAmount] = useState("");
+  const [editMilestonePaid, setEditMilestonePaid] = useState("");
+  const [editMilestoneDueDate, setEditMilestoneDueDate] = useState("");
+  const [editMilestoneRaised, setEditMilestoneRaised] = useState(false);
+  const [editMilestoneEmailed, setEditMilestoneEmailed] = useState(false);
+  const [storageHydrated, setStorageHydrated] = useState(false);
   const [toastMsg, setToastMsg] = useState("");
+
+  const storageKey = `urbangaon_payment_plan_v2_${customer.id}`;
+
+  useEffect(() => {
+    try {
+      const saved = window.localStorage.getItem(storageKey);
+      if (saved) {
+        const parsed = JSON.parse(saved);
+        if (Array.isArray(parsed) && parsed.length > 0) {
+          setMilestones(parsed);
+        }
+      }
+    } catch {
+      // Ignore storage read errors
+    } finally {
+      setStorageHydrated(true);
+    }
+  }, [storageKey]);
+
+  useEffect(() => {
+    if (!storageHydrated) return;
+    try {
+      window.localStorage.setItem(storageKey, JSON.stringify(milestones));
+    } catch {
+      // Ignore storage write errors
+    }
+  }, [milestones, storageHydrated, storageKey]);
+
+  const getDefaultDueDate = () => {
+    const d = new Date();
+    d.setDate(d.getDate() + 15);
+    return d.toLocaleDateString("en-GB", {
+      day: "2-digit",
+      month: "short",
+      year: "numeric",
+    });
+  };
 
   const showToast = (msg: string) => {
     setToastMsg(msg);
@@ -258,18 +433,21 @@ export function CustomerProfileDetailView({
     showToast("Billing email recipient updated!");
   };
 
-  const handlePaySubmit = (amountPaid: number) => {
+  const handlePaySubmit = (amountPaid: number, mode?: string, ref?: string) => {
     if (!payingMilestone) return;
     setMilestones((prev) =>
       prev.map((m) => {
         if (m.id === payingMilestone.id) {
-          const currentPaid = (m.paidAmount || 0) + amountPaid;
+          const currentPaid = Math.min(m.amount, (m.paidAmount || 0) + amountPaid);
           const remaining = Math.max(0, m.amount - currentPaid);
           return {
             ...m,
             paidAmount: currentPaid,
             dueAmount: remaining,
+            raised: true,
+            dueDate: m.dueDate || getDefaultDueDate(),
             status: remaining === 0 ? "Paid" : "Partial",
+            note: ref ? `${mode || "Payment"} · Ref: ${ref}` : m.note,
           };
         }
         return m;
@@ -277,6 +455,110 @@ export function CustomerProfileDetailView({
     );
     setPayingMilestone(null);
     showToast(`Payment of ${formatCurrency(amountPaid)} recorded successfully!`);
+  };
+
+  const handleOpenEmailModal = (m: MilestoneItem) => {
+    const remaining = m.dueAmount ?? Math.max(0, m.amount - (m.paidAmount || 0));
+    const dueDate = m.dueDate || getDefaultDueDate();
+    setEmailingMilestone(m);
+    setEmailTo(customer.billingEmail || customer.email);
+    setEmailSubject(`Payment Demand Notice – ${m.title} (${customer.project} / ${customer.unit})`);
+    setEmailBody(
+      `Dear ${customer.name},\n\nThis is a payment demand notice for milestone "${m.title}" for your allotted unit ${customer.unit} at ${customer.project}.\n\nMilestone Amount: ${formatCurrency(m.amount)}\nAmount Due: ${formatCurrency(remaining)}\nDue Date: ${dueDate}\n\nPlease remit the payment on or before the due date.\n\nWarm regards,\nUrbanGaon Accounts Team`
+    );
+  };
+
+  const handleSendDemandEmail = (e: React.FormEvent, openMailClient = false) => {
+    e.preventDefault();
+    if (!emailingMilestone) return;
+    const dueDate = emailingMilestone.dueDate || getDefaultDueDate();
+
+    setMilestones((prev) =>
+      prev.map((m) =>
+        m.id === emailingMilestone.id
+          ? {
+              ...m,
+              emailed: true,
+              raised: true,
+              dueDate: m.dueDate || dueDate,
+            }
+          : m
+      )
+    );
+
+    if (openMailClient && emailTo) {
+      const mailtoUrl = `mailto:${encodeURIComponent(emailTo)}?subject=${encodeURIComponent(
+        emailSubject
+      )}&body=${encodeURIComponent(emailBody)}`;
+      window.location.href = mailtoUrl;
+    }
+
+    const sentTitle = emailingMilestone.title;
+    setEmailingMilestone(null);
+    showToast(`Demand email sent to ${emailTo} for ${sentTitle}!`);
+  };
+
+  const handleRaiseDemandLetter = (m: MilestoneItem) => {
+    const dueDate = m.dueDate || getDefaultDueDate();
+    const updatedMilestone: MilestoneItem = {
+      ...m,
+      raised: true,
+      dueDate,
+      dueAmount: m.dueAmount ?? Math.max(0, m.amount - (m.paidAmount || 0)),
+    };
+
+    setMilestones((prev) =>
+      prev.map((item) => (item.id === m.id ? updatedMilestone : item))
+    );
+    setDemandLetterMilestone(updatedMilestone);
+    showToast(`Demand letter raised for ${m.title}!`);
+  };
+
+  const handleOpenEditMilestone = (m: MilestoneItem) => {
+    setEditingMilestone(m);
+    setEditMilestoneTitle(m.title);
+    setEditMilestoneAmount(String(m.amount));
+    setEditMilestonePaid(String(m.paidAmount || 0));
+    setEditMilestoneDueDate(m.dueDate || "");
+    setEditMilestoneRaised(Boolean(m.raised));
+    setEditMilestoneEmailed(Boolean(m.emailed));
+  };
+
+  const handleSaveEditMilestone = (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!editingMilestone) return;
+
+    const nextAmount = Math.max(0, Number(editMilestoneAmount) || 0);
+    const nextPaid = Math.min(nextAmount, Math.max(0, Number(editMilestonePaid) || 0));
+    const nextDue = Math.max(0, nextAmount - nextPaid);
+    const nextStatus: MilestoneItem["status"] =
+      nextAmount > 0 && nextDue === 0
+        ? "Paid"
+        : nextPaid > 0
+        ? "Partial"
+        : "Unpaid";
+
+    setMilestones((prev) =>
+      prev.map((m) =>
+        m.id === editingMilestone.id
+          ? {
+              ...m,
+              title: editMilestoneTitle.trim() || m.title,
+              amount: nextAmount,
+              paidAmount: nextPaid > 0 ? nextPaid : undefined,
+              dueAmount: nextPaid > 0 || nextStatus === "Partial" ? nextDue : undefined,
+              dueDate: editMilestoneDueDate.trim() || undefined,
+              raised: editMilestoneRaised,
+              emailed: editMilestoneEmailed,
+              status: nextStatus,
+            }
+          : m
+      )
+    );
+
+    const updatedTitle = editMilestoneTitle.trim() || editingMilestone.title;
+    setEditingMilestone(null);
+    showToast(`Milestone "${updatedTitle}" updated!`);
   };
 
   const handleUploadDoc = (e: React.FormEvent) => {
@@ -291,7 +573,11 @@ export function CustomerProfileDetailView({
   };
 
   const handleDeleteMilestone = (id: string) => {
-    setMilestones((prev) => prev.filter((m) => m.id !== id));
+    setMilestones((prev) =>
+      prev
+        .filter((m) => m.id !== id)
+        .map((m, idx) => ({ ...m, index: idx + 1 }))
+    );
     showToast("Milestone removed from plan.");
   };
 
@@ -420,7 +706,11 @@ export function CustomerProfileDetailView({
                     <div className="min-w-0">
                       <div className="flex items-center gap-2 flex-wrap">
                         <span className="text-xs font-bold text-slate-900">{m.title}</span>
-                        {m.status === "Partial" ? (
+                        {m.status === "Paid" ? (
+                          <span className="text-[10px] font-bold px-1.5 py-0.5 rounded bg-emerald-50 text-emerald-700 border border-emerald-200">
+                            Paid
+                          </span>
+                        ) : m.status === "Partial" ? (
                           <span className="text-[10px] font-bold px-1.5 py-0.5 rounded bg-amber-50 text-amber-700 border border-amber-200">
                             Partial
                           </span>
@@ -437,19 +727,19 @@ export function CustomerProfileDetailView({
                       {/* Financial info line */}
                       <div className="text-[11px] text-slate-500 mt-1 flex items-center gap-1.5 flex-wrap">
                         <span>{formatCurrency(m.amount)}</span>
-                        {m.paidAmount && (
+                        {(m.paidAmount ?? 0) > 0 && (
                           <>
                             <span>•</span>
                             <span className="text-emerald-600 font-medium">
-                              {formatCurrency(m.paidAmount)} paid
+                              {formatCurrency(m.paidAmount!)} paid
                             </span>
                           </>
                         )}
-                        {m.dueAmount && (
+                        {(m.dueAmount ?? 0) > 0 && (
                           <>
                             <span>•</span>
                             <span className="text-rose-600 font-medium">
-                              {formatCurrency(m.dueAmount)} due
+                              {formatCurrency(m.dueAmount!)} due
                             </span>
                           </>
                         )}
@@ -477,18 +767,36 @@ export function CustomerProfileDetailView({
                     <button
                       type="button"
                       onClick={() => setPayingMilestone(m)}
-                      className="px-3 py-1 rounded-lg bg-emerald-50 hover:bg-emerald-100 text-emerald-700 border border-emerald-200/80 font-bold text-xs flex items-center gap-1 transition shadow-2xs cursor-pointer"
+                      disabled={m.status === "Paid"}
+                      className={`px-3 py-1 rounded-lg border font-bold text-xs flex items-center gap-1 transition shadow-2xs ${
+                        m.status === "Paid"
+                          ? "bg-emerald-100/70 text-emerald-700 border-emerald-200 cursor-default opacity-80"
+                          : "bg-emerald-50 hover:bg-emerald-100 text-emerald-700 border-emerald-200/80 cursor-pointer"
+                      }`}
                     >
-                      <span>₹</span>
-                      <span>Pay</span>
+                      {m.status === "Paid" ? (
+                        <>
+                          <Check className="w-3.5 h-3.5" />
+                          <span>Paid</span>
+                        </>
+                      ) : (
+                        <>
+                          <span>₹</span>
+                          <span>Pay</span>
+                        </>
+                      )}
                     </button>
 
                     {/* Email action */}
                     <button
                       type="button"
-                      onClick={() => showToast(`Demand email dispatched for ${m.title}!`)}
-                      className="p-1.5 rounded-lg text-slate-400 hover:text-slate-700 hover:bg-slate-100 transition cursor-pointer"
-                      title="Send Demand Email"
+                      onClick={() => handleOpenEmailModal(m)}
+                      className={`p-1.5 rounded-lg transition cursor-pointer ${
+                        m.emailed
+                          ? "text-emerald-600 bg-emerald-50/70 hover:bg-emerald-100"
+                          : "text-slate-400 hover:text-slate-700 hover:bg-slate-100"
+                      }`}
+                      title={m.emailed ? "Resend Demand Email" : "Send Demand Email"}
                     >
                       <Mail className="w-3.5 h-3.5" />
                     </button>
@@ -496,9 +804,13 @@ export function CustomerProfileDetailView({
                     {/* Send / Dispatch action */}
                     <button
                       type="button"
-                      onClick={() => showToast(`Demand letter raised for ${m.title}!`)}
-                      className="p-1.5 rounded-lg text-amber-500 hover:text-amber-700 hover:bg-amber-50 transition cursor-pointer"
-                      title="Raise Demand Letter"
+                      onClick={() => handleRaiseDemandLetter(m)}
+                      className={`p-1.5 rounded-lg transition cursor-pointer ${
+                        m.raised
+                          ? "text-amber-600 bg-amber-50 hover:bg-amber-100"
+                          : "text-amber-500 hover:text-amber-700 hover:bg-amber-50"
+                      }`}
+                      title={m.raised ? "View / Print Demand Letter" : "Raise Demand Letter"}
                     >
                       <Send className="w-3.5 h-3.5" />
                     </button>
@@ -506,7 +818,7 @@ export function CustomerProfileDetailView({
                     {/* Edit action */}
                     <button
                       type="button"
-                      onClick={() => showToast(`Editing milestone: ${m.title}`)}
+                      onClick={() => handleOpenEditMilestone(m)}
                       className="p-1.5 rounded-lg text-slate-400 hover:text-slate-700 hover:bg-slate-100 transition cursor-pointer"
                       title="Edit Milestone"
                     >
@@ -911,8 +1223,10 @@ export function CustomerProfileDetailView({
                 e.preventDefault();
                 const form = e.target as any;
                 const amt = Number(form.amount.value);
+                const mode = form.mode?.value;
+                const ref = form.ref?.value;
                 if (amt > 0) {
-                  handlePaySubmit(amt);
+                  handlePaySubmit(amt, mode, ref);
                 }
               }}
               className="space-y-3.5"
@@ -922,7 +1236,9 @@ export function CustomerProfileDetailView({
                 <input
                   name="amount"
                   type="number"
-                  defaultValue={payingMilestone.dueAmount || payingMilestone.amount}
+                  min={1}
+                  max={payingMilestone.dueAmount ?? Math.max(0, payingMilestone.amount - (payingMilestone.paidAmount || 0))}
+                  defaultValue={payingMilestone.dueAmount ?? Math.max(0, payingMilestone.amount - (payingMilestone.paidAmount || 0))}
                   className="w-full px-3 py-2 text-xs rounded-xl border border-slate-200 focus:outline-none focus:ring-2 focus:ring-emerald-500"
                   required
                 />
@@ -966,6 +1282,201 @@ export function CustomerProfileDetailView({
             </form>
           </div>
         </div>
+      )}
+
+      {/* Send Demand Email Modal */}
+      {emailingMilestone && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center p-3 sm:p-4 bg-slate-950/60 backdrop-blur-xs overflow-y-auto">
+          <div className="bg-white rounded-2xl p-4 sm:p-6 max-w-lg w-full shadow-2xl border border-slate-200 animate-in zoom-in-95 max-h-[calc(100dvh-2rem)] overflow-y-auto">
+            <h3 className="text-base font-bold text-slate-900 mb-1">Send Demand Email</h3>
+            <p className="text-xs text-slate-500 mb-4">
+              Stage {emailingMilestone.index}: <strong>{emailingMilestone.title}</strong>
+            </p>
+            <form onSubmit={(e) => handleSendDemandEmail(e, false)} className="space-y-3.5">
+              <div>
+                <label className="block text-xs font-bold text-slate-700 mb-1">Recipient Email</label>
+                <input
+                  type="email"
+                  value={emailTo}
+                  onChange={(e) => setEmailTo(e.target.value)}
+                  className="w-full px-3 py-2 text-xs rounded-xl border border-slate-200 focus:outline-none focus:ring-2 focus:ring-[#3B8CFF]"
+                  required
+                />
+              </div>
+              <div>
+                <label className="block text-xs font-bold text-slate-700 mb-1">Subject</label>
+                <input
+                  type="text"
+                  value={emailSubject}
+                  onChange={(e) => setEmailSubject(e.target.value)}
+                  className="w-full px-3 py-2 text-xs rounded-xl border border-slate-200 focus:outline-none focus:ring-2 focus:ring-[#3B8CFF]"
+                  required
+                />
+              </div>
+              <div>
+                <label className="block text-xs font-bold text-slate-700 mb-1">Message</label>
+                <textarea
+                  rows={6}
+                  value={emailBody}
+                  onChange={(e) => setEmailBody(e.target.value)}
+                  className="w-full px-3 py-2 text-xs rounded-xl border border-slate-200 focus:outline-none focus:ring-2 focus:ring-[#3B8CFF]"
+                  required
+                />
+              </div>
+              <div className="flex flex-wrap items-center justify-end gap-2 pt-2">
+                <button
+                  type="button"
+                  onClick={() => setEmailingMilestone(null)}
+                  className="px-4 py-2 text-xs font-semibold rounded-xl border border-slate-200 text-slate-600 hover:bg-slate-50 cursor-pointer"
+                >
+                  Cancel
+                </button>
+                <button
+                  type="button"
+                  onClick={(e) => handleSendDemandEmail(e as any, true)}
+                  className="px-4 py-2 text-xs font-semibold rounded-xl border border-slate-200 text-slate-800 hover:bg-slate-100 cursor-pointer"
+                >
+                  Open in Mail App
+                </button>
+                <button
+                  type="submit"
+                  className="px-4 py-2 text-xs font-bold rounded-xl bg-[#3B8CFF] hover:bg-[#2570E8] text-white cursor-pointer"
+                >
+                  Mark &amp; Send Email
+                </button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
+
+      {/* Edit Milestone Modal */}
+      {editingMilestone && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center p-3 sm:p-4 bg-slate-950/60 backdrop-blur-xs overflow-y-auto">
+          <div className="bg-white rounded-2xl p-4 sm:p-6 max-w-md w-full shadow-2xl border border-slate-200 animate-in zoom-in-95 max-h-[calc(100dvh-2rem)] overflow-y-auto">
+            <h3 className="text-base font-bold text-slate-900 mb-4">Edit Milestone</h3>
+            <form onSubmit={handleSaveEditMilestone} className="space-y-3.5">
+              <div>
+                <label className="block text-xs font-bold text-slate-700 mb-1">Milestone Name</label>
+                <input
+                  type="text"
+                  value={editMilestoneTitle}
+                  onChange={(e) => setEditMilestoneTitle(e.target.value)}
+                  className="w-full px-3 py-2 text-xs rounded-xl border border-slate-200 focus:outline-none focus:ring-2 focus:ring-[#3B8CFF]"
+                  required
+                />
+              </div>
+              <div className="grid grid-cols-2 gap-3">
+                <div>
+                  <label className="block text-xs font-bold text-slate-700 mb-1">Total Amount (₹)</label>
+                  <input
+                    type="number"
+                    min={0}
+                    value={editMilestoneAmount}
+                    onChange={(e) => setEditMilestoneAmount(e.target.value)}
+                    className="w-full px-3 py-2 text-xs rounded-xl border border-slate-200 focus:outline-none focus:ring-2 focus:ring-[#3B8CFF]"
+                    required
+                  />
+                </div>
+                <div>
+                  <label className="block text-xs font-bold text-slate-700 mb-1">Amount Paid (₹)</label>
+                  <input
+                    type="number"
+                    min={0}
+                    value={editMilestonePaid}
+                    onChange={(e) => setEditMilestonePaid(e.target.value)}
+                    className="w-full px-3 py-2 text-xs rounded-xl border border-slate-200 focus:outline-none focus:ring-2 focus:ring-[#3B8CFF]"
+                  />
+                </div>
+              </div>
+              <div>
+                <label className="block text-xs font-bold text-slate-700 mb-1">Due Date</label>
+                <input
+                  type="text"
+                  placeholder="e.g. 24 Aug 2026"
+                  value={editMilestoneDueDate}
+                  onChange={(e) => setEditMilestoneDueDate(e.target.value)}
+                  className="w-full px-3 py-2 text-xs rounded-xl border border-slate-200 focus:outline-none focus:ring-2 focus:ring-[#3B8CFF]"
+                />
+              </div>
+              <div className="flex items-center gap-5 pt-1">
+                <label className="flex items-center gap-2 text-xs font-medium text-slate-700 cursor-pointer">
+                  <input
+                    type="checkbox"
+                    checked={editMilestoneRaised}
+                    onChange={(e) => setEditMilestoneRaised(e.target.checked)}
+                    className="rounded border-slate-300"
+                  />
+                  <span>Demand Raised</span>
+                </label>
+                <label className="flex items-center gap-2 text-xs font-medium text-slate-700 cursor-pointer">
+                  <input
+                    type="checkbox"
+                    checked={editMilestoneEmailed}
+                    onChange={(e) => setEditMilestoneEmailed(e.target.checked)}
+                    className="rounded border-slate-300"
+                  />
+                  <span>Email Sent</span>
+                </label>
+              </div>
+              <div className="flex items-center justify-end gap-2 pt-2">
+                <button
+                  type="button"
+                  onClick={() => setEditingMilestone(null)}
+                  className="px-4 py-2 text-xs font-semibold rounded-xl border border-slate-200 text-slate-600 hover:bg-slate-50 cursor-pointer"
+                >
+                  Cancel
+                </button>
+                <button
+                  type="submit"
+                  className="px-4 py-2 text-xs font-bold rounded-xl bg-[#3B8CFF] hover:bg-[#2570E8] text-white cursor-pointer"
+                >
+                  Save Milestone
+                </button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
+
+      {/* Printable Demand Letter Modal */}
+      {demandLetterMilestone && (
+        <PrintableDemandLetter
+          isOpen={Boolean(demandLetterMilestone)}
+          onClose={() => setDemandLetterMilestone(null)}
+          schedule={{
+            milestoneName: demandLetterMilestone.title,
+            milestoneCode: `MS_${String(demandLetterMilestone.index).padStart(2, "0")}`,
+            percentage:
+              totalPlan > 0
+                ? Number(((demandLetterMilestone.amount / totalPlan) * 100).toFixed(1))
+                : 0,
+            dueAmount:
+              demandLetterMilestone.dueAmount ??
+              Math.max(0, demandLetterMilestone.amount - (demandLetterMilestone.paidAmount || 0)),
+            dueDate: demandLetterMilestone.dueDate || getDefaultDueDate(),
+          }}
+          booking={{
+            bookingNumber: `UG-${String(customer.id).slice(-6).toUpperCase()}`,
+            agreementValue: totalPlan,
+            lead: {
+              name: customer.name,
+              phone: customer.phone,
+              email: customer.billingEmail || customer.email,
+            },
+            unit: {
+              unitNumber: customer.unit,
+              type: customer.category,
+              tower: { name: "UrbanGaon Axio" },
+            },
+            project: {
+              name: customer.project,
+              location: "Civil Lines, Jaipur, Rajasthan",
+              reraNumber: "RAJ/P/2026/AXIO",
+              organization: { name: "UrbanGaon Real Estate" },
+            },
+          }}
+        />
       )}
 
       {/* Cost Sheet Creator Modal */}
