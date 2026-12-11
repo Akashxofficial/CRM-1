@@ -24,6 +24,7 @@ import {
   Lock,
   Unlock,
   ShieldCheck,
+  Camera,
 } from "lucide-react";
 
 interface Props {
@@ -154,6 +155,44 @@ const INDUSTRY_TYPES_LIST = [
 
 const EMPTY_LIST: any[] = [];
 
+function resizeEnquiryPassportPhoto(file: File): Promise<string> {
+  return new Promise((resolve, reject) => {
+    if (!file.type.startsWith("image/")) {
+      reject(new Error("Please select an image file."));
+      return;
+    }
+    const reader = new FileReader();
+    reader.onload = () => {
+      const img = new Image();
+      img.onload = () => {
+        const targetW = 210;
+        const targetH = 270;
+        const canvas = document.createElement("canvas");
+        canvas.width = targetW;
+        canvas.height = targetH;
+        const ctx = canvas.getContext("2d");
+        if (!ctx) {
+          resolve(String(reader.result || ""));
+          return;
+        }
+        const scale = Math.max(targetW / img.width, targetH / img.height);
+        const drawW = img.width * scale;
+        const drawH = img.height * scale;
+        const offsetX = (targetW - drawW) / 2;
+        const offsetY = (targetH - drawH) / 2;
+        ctx.fillStyle = "#ffffff";
+        ctx.fillRect(0, 0, targetW, targetH);
+        ctx.drawImage(img, offsetX, offsetY, drawW, drawH);
+        resolve(canvas.toDataURL("image/jpeg", 0.85));
+      };
+      img.onerror = () => reject(new Error("Could not process image."));
+      img.src = String(reader.result || "");
+    };
+    reader.onerror = () => reject(new Error("Failed to read file."));
+    reader.readAsDataURL(file);
+  });
+}
+
 export function UrbanGaonEnquiryModal({
   isOpen,
   onClose,
@@ -184,6 +223,7 @@ export function UrbanGaonEnquiryModal({
   const printRef = useRef<HTMLDivElement>(null);
 
   // Form State matching the PDF
+  const [photoUrl, setPhotoUrl] = useState("");
   const [salutation, setSalutation] = useState<"Mr." | "Ms." | "Mrs.">("Mr.");
   const [firstName, setFirstName] = useState("");
   const [middleName, setMiddleName] = useState("");
@@ -200,7 +240,7 @@ export function UrbanGaonEnquiryModal({
   const [targetDigitLength, setTargetDigitLength] = useState(10);
   const [isCountryPickerOpen, setIsCountryPickerOpen] = useState(false);
   const [countrySearchQuery, setCountrySearchQuery] = useState("");
-  
+
   // Mobile & Real-time Email Suggestions
   const [mobile, setMobile] = useState("");
   const [email, setEmail] = useState("");
@@ -261,6 +301,7 @@ export function UrbanGaonEnquiryModal({
 
     if (!initialLead) {
       setLockedFields(new Set());
+      setPhotoUrl("");
       setSalutation("Mr.");
       setFirstName("");
       setMiddleName("");
@@ -620,6 +661,32 @@ export function UrbanGaonEnquiryModal({
       }
     }
 
+    // 10. Restore Synced Passport Photo from Customer Profile / Lead Cache
+    let restoredPhoto = initialLead.photoUrl || "";
+    if (!restoredPhoto) {
+      try {
+        const savedDetails = window.localStorage.getItem(
+          `urbangaon_customer_details_v1_${initialLead.id}`
+        );
+        if (savedDetails) {
+          const parsed = JSON.parse(savedDetails);
+          if (parsed?.photoUrl) restoredPhoto = parsed.photoUrl;
+        }
+        if (!restoredPhoto && localDigits) {
+          const byPhone = window.localStorage.getItem(
+            `urbangaon_customer_photo_by_phone_${localDigits}`
+          );
+          if (byPhone) restoredPhoto = byPhone;
+        }
+      } catch {
+        // Ignore storage read errors
+      }
+    }
+    setPhotoUrl(restoredPhoto);
+    if (restoredPhoto) {
+      locked.add("photoUrl");
+    }
+
     setLockedFields(locked);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [isOpen, initialLead?.id, initialLead?.updatedAt, initialLead?.activities?.length]);
@@ -796,6 +863,25 @@ export function UrbanGaonEnquiryModal({
       const resolvedProject = projects.find((p) => p.id === (projectId || defaultProjId));
       const resolvedAgent = agents.find((a) => a.id === assignedToId);
 
+      const syncPassportPhotoToProfile = (savedId?: string) => {
+        try {
+          if (savedId) {
+            const key = `urbangaon_customer_details_v1_${savedId}`;
+            const existing = JSON.parse(window.localStorage.getItem(key) || "{}");
+            window.localStorage.setItem(key, JSON.stringify({ ...existing, photoUrl }));
+          }
+          if (cleanMobile) {
+            if (photoUrl) {
+              window.localStorage.setItem(`urbangaon_customer_photo_by_phone_${cleanMobile}`, photoUrl);
+            } else {
+              window.localStorage.removeItem(`urbangaon_customer_photo_by_phone_${cleanMobile}`);
+            }
+          }
+        } catch {
+          // Ignore storage write errors
+        }
+      };
+
       if (initialLead) {
         const res = await updateLeadAction(initialLead.id, {
           projectId: projectId || defaultProjId,
@@ -812,9 +898,11 @@ export function UrbanGaonEnquiryModal({
         });
 
         if (res.success) {
+          syncPassportPhotoToProfile(res.lead?.id || initialLead.id);
           const syncedLead = {
             ...initialLead,
             ...res.lead,
+            photoUrl,
             name: fullName,
             phone: `${countryDialCode} ${cleanMobile}`,
             email: email || initialLead.email,
@@ -864,6 +952,7 @@ export function UrbanGaonEnquiryModal({
       });
 
       if (res.success) {
+        syncPassportPhotoToProfile(res.lead?.id);
         setIsSuccess(true);
         setDispatchedEmails({
           customerTo: email || `${firstName.toLowerCase()}.${lastName.toLowerCase()}@customer.in`,
@@ -872,7 +961,7 @@ export function UrbanGaonEnquiryModal({
           companySubject: companyPreview.subject,
         });
 
-        if (onLeadSaved && res.lead) onLeadSaved(res.lead);
+        if (onLeadSaved && res.lead) onLeadSaved({ ...res.lead, photoUrl });
         if (onSuccess) onSuccess();
       } else {
         setError("Failed to create lead. Please check your inputs.");
@@ -923,8 +1012,8 @@ export function UrbanGaonEnquiryModal({
                 {initialLead
                   ? `Real-time prefilled lead enquiry form (${initialLead.project?.name || "UrbanGaon One"} • ${initialLead.status || "NEW"})`
                   : formType === "customer"
-                  ? "Official customer onboarding form with real-time international flag & dial code auto-sync"
-                  : "Official real estate application with real-time international flag & dial code auto-sync"}
+                    ? "Official customer onboarding form with real-time international flag & dial code auto-sync"
+                    : "Official real estate application with real-time international flag & dial code auto-sync"}
               </p>
             </div>
           </div>
@@ -943,11 +1032,10 @@ export function UrbanGaonEnquiryModal({
             <button
               type="button"
               onClick={() => setPreviewEmailTab(previewEmailTab ? null : "customer")}
-              className={`px-3 py-1.5 rounded-xl border text-xs font-semibold flex items-center gap-1.5 transition ${
-                previewEmailTab
-                  ? "bg-[#3B8CFF] text-white border-[#3B8CFF]"
-                  : "border-slate-200 bg-white hover:bg-slate-50 text-slate-700 shadow-2xs"
-              }`}
+              className={`px-3 py-1.5 rounded-xl border text-xs font-semibold flex items-center gap-1.5 transition ${previewEmailTab
+                ? "bg-[#3B8CFF] text-white border-[#3B8CFF]"
+                : "border-slate-200 bg-white hover:bg-slate-50 text-slate-700 shadow-2xs"
+                }`}
             >
               <Mail className="w-3.5 h-3.5" />
               <span>{previewEmailTab ? "Back to Form" : "Preview Emails"}</span>
@@ -981,11 +1069,10 @@ export function UrbanGaonEnquiryModal({
                 <button
                   type="button"
                   onClick={() => setPreviewEmailTab("customer")}
-                  className={`px-4 py-2 rounded-xl text-xs font-bold transition flex items-center gap-1.5 ${
-                    previewEmailTab === "customer"
-                      ? "bg-[#3B8CFF] text-white shadow-sm"
-                      : "bg-white text-slate-700 border border-slate-200"
-                  }`}
+                  className={`px-4 py-2 rounded-xl text-xs font-bold transition flex items-center gap-1.5 ${previewEmailTab === "customer"
+                    ? "bg-[#3B8CFF] text-white shadow-sm"
+                    : "bg-white text-slate-700 border border-slate-200"
+                    }`}
                 >
                   <Mail className="w-3.5 h-3.5" />
                   <span>1. Customer Welcome Email ({sourceOption.includes("Channel Partner") ? "Draft-6" : sourceOption.includes("Employee") ? "Draft-4" : sourceOption.includes("Referral") ? "Draft-3" : "Draft-1"})</span>
@@ -994,11 +1081,10 @@ export function UrbanGaonEnquiryModal({
                 <button
                   type="button"
                   onClick={() => setPreviewEmailTab("company")}
-                  className={`px-4 py-2 rounded-xl text-xs font-bold transition flex items-center gap-1.5 ${
-                    previewEmailTab === "company"
-                      ? "bg-[#3B8CFF] text-white shadow-sm"
-                      : "bg-white text-slate-700 border border-slate-200"
-                  }`}
+                  className={`px-4 py-2 rounded-xl text-xs font-bold transition flex items-center gap-1.5 ${previewEmailTab === "company"
+                    ? "bg-[#3B8CFF] text-white shadow-sm"
+                    : "bg-white text-slate-700 border border-slate-200"
+                    }`}
                 >
                   <Send className="w-3.5 h-3.5" />
                   <span>2. Company Notification Email (yudhister.tiwari@urbangaon.com)</span>
@@ -1110,17 +1196,15 @@ export function UrbanGaonEnquiryModal({
             {/* SuperAdmin Freeze / Sales Enrichment Security Banner */}
             {initialLead && (
               <div
-                className={`p-3.5 sm:p-4 rounded-2xl border flex flex-col sm:flex-row sm:items-center justify-between gap-3 ${
-                  hasLockedFields
-                    ? "bg-amber-50/80 border-amber-200 text-amber-950"
-                    : "bg-blue-50/80 border-blue-200 text-blue-950"
-                }`}
+                className={`p-3.5 sm:p-4 rounded-2xl border flex flex-col sm:flex-row sm:items-center justify-between gap-3 ${hasLockedFields
+                  ? "bg-amber-50/80 border-amber-200 text-amber-950"
+                  : "bg-blue-50/80 border-blue-200 text-blue-950"
+                  }`}
               >
                 <div className="flex items-start sm:items-center gap-2.5">
                   <div
-                    className={`w-8 h-8 rounded-xl flex items-center justify-center flex-shrink-0 ${
-                      hasLockedFields ? "bg-amber-100 text-amber-700" : "bg-blue-100 text-blue-700"
-                    }`}
+                    className={`w-8 h-8 rounded-xl flex items-center justify-center flex-shrink-0 ${hasLockedFields ? "bg-amber-100 text-amber-700" : "bg-blue-100 text-blue-700"
+                      }`}
                   >
                     {hasLockedFields ? <Lock className="w-4 h-4" /> : <ShieldCheck className="w-4 h-4" />}
                   </div>
@@ -1147,11 +1231,10 @@ export function UrbanGaonEnquiryModal({
                       setIsSuperAdminUnlocked((prev) => !prev);
                       setError("");
                     }}
-                    className={`px-3.5 py-2 rounded-xl text-xs font-bold flex items-center gap-1.5 transition cursor-pointer flex-shrink-0 self-start sm:self-center ${
-                      hasLockedFields
-                        ? "bg-slate-900 hover:bg-slate-800 text-white shadow-xs"
-                        : "bg-white hover:bg-slate-50 text-slate-800 border border-slate-300"
-                    }`}
+                    className={`px-3.5 py-2 rounded-xl text-xs font-bold flex items-center gap-1.5 transition cursor-pointer flex-shrink-0 self-start sm:self-center ${hasLockedFields
+                      ? "bg-slate-900 hover:bg-slate-800 text-white shadow-xs"
+                      : "bg-white hover:bg-slate-50 text-slate-800 border border-slate-300"
+                      }`}
                   >
                     {hasLockedFields ? (
                       <>
@@ -1171,216 +1254,357 @@ export function UrbanGaonEnquiryModal({
 
             {/* 1. PERSONAL / CONTACT DETAILS */}
             <div className="space-y-6 [&_input:disabled]:bg-slate-100/90 [&_input:disabled]:text-slate-600 [&_input:disabled]:cursor-not-allowed [&_select:disabled]:bg-slate-100/90 [&_select:disabled]:text-slate-600 [&_select:disabled]:cursor-not-allowed [&_button:disabled]:cursor-not-allowed [&_button:disabled]:opacity-60">
-            <div className="space-y-4">
-              {/* Name Row */}
-              <div className="grid grid-cols-1 sm:grid-cols-12 gap-3 items-end">
-                <div className="sm:col-span-2">
-                  <label className="block text-[11px] font-bold text-slate-700 mb-1">
-                    Name: Mr./Ms./Mrs.
-                  </label>
-                  <select
-                    value={salutation}
-                    disabled={isFieldLocked("salutation")}
-                    onChange={(e: any) => setSalutation(e.target.value)}
-                    className="w-full px-3 py-2 rounded-xl bg-[#F8FAFC] border border-slate-200 text-slate-900 font-semibold focus:outline-none focus:ring-2 focus:ring-[#3B8CFF]"
-                  >
-                    <option value="Mr.">Mr.</option>
-                    <option value="Ms.">Ms.</option>
-                    <option value="Mrs.">Mrs.</option>
-                  </select>
-                </div>
-
-                <div className="sm:col-span-3">
-                  <label className="block text-[10px] text-slate-400 mb-1">First Name *</label>
-                  <input
-                    type="text"
-                    required
-                    disabled={isFieldLocked("firstName")}
-                    value={firstName}
-                    onChange={(e) => setFirstName(e.target.value)}
-                    placeholder="e.g. Rajesh"
-                    className="w-full px-3 py-2 rounded-xl bg-white border border-slate-200 text-slate-900 font-medium focus:outline-none focus:ring-2 focus:ring-[#3B8CFF]"
-                  />
-                </div>
-
-                <div className="sm:col-span-3">
-                  <label className="block text-[10px] text-slate-400 mb-1">Middle Name</label>
-                  <input
-                    type="text"
-                    disabled={isFieldLocked("middleName")}
-                    value={middleName}
-                    onChange={(e) => setMiddleName(e.target.value)}
-                    placeholder="e.g. Kumar"
-                    className="w-full px-3 py-2 rounded-xl bg-white border border-slate-200 text-slate-900 font-medium focus:outline-none focus:ring-2 focus:ring-[#3B8CFF]"
-                  />
-                </div>
-
-                <div className="sm:col-span-4">
-                  <label className="block text-[10px] text-slate-400 mb-1">Last Name *</label>
-                  <input
-                    type="text"
-                    required
-                    disabled={isFieldLocked("lastName")}
-                    value={lastName}
-                    onChange={(e) => setLastName(e.target.value)}
-                    placeholder="e.g. Sharma"
-                    className="w-full px-3 py-2 rounded-xl bg-white border border-slate-200 text-slate-900 font-medium focus:outline-none focus:ring-2 focus:ring-[#3B8CFF]"
-                  />
-                </div>
-              </div>
-
-              {/* Correspondence Address */}
-              <div>
-                <label className="block text-[11px] font-bold text-slate-700 mb-1">
-                  Correspondence Address:
-                </label>
-                <input
-                  type="text"
-                  disabled={isFieldLocked("address")}
-                  value={address}
-                  onChange={(e) => setAddress(e.target.value)}
-                  placeholder="House / Flat No., Street, Landmark..."
-                  className="w-full px-3 py-2 rounded-xl bg-white border border-slate-200 text-slate-900 focus:outline-none focus:ring-2 focus:ring-[#3B8CFF]"
-                />
-              </div>
-
-              {/* City, State, Country (with Real-Time Flag & Dial Code Auto-Sync), Pin */}
-              <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
-                <div>
-                  <label className="block text-[10px] text-slate-400 mb-1">City</label>
-                  <input
-                    type="text"
-                    disabled={isFieldLocked("city")}
-                    value={city}
-                    onChange={(e) => setCity(e.target.value)}
-                    className="w-full px-3 py-2 rounded-xl bg-white border border-slate-200 text-slate-900 focus:outline-none focus:ring-2 focus:ring-[#3B8CFF]"
-                  />
-                </div>
-                <div>
-                  <label className="block text-[10px] text-slate-400 mb-1">State</label>
-                  <input
-                    type="text"
-                    disabled={isFieldLocked("state")}
-                    value={state}
-                    onChange={(e) => setState(e.target.value)}
-                    className="w-full px-3 py-2 rounded-xl bg-white border border-slate-200 text-slate-900 focus:outline-none focus:ring-2 focus:ring-[#3B8CFF]"
-                  />
-                </div>
-
-                {/* Real-Time Synced Country Field with Flag Preview */}
-                <div className="relative">
-                  <label className="block text-[10px] text-slate-400 mb-1 flex items-center justify-between">
-                    <span>Country *</span>
-                    <span className="text-[10px] text-[#3B8CFF] font-semibold flex items-center gap-1">
-                      <CountryFlag iso={countryIso} size="xs" />
-                      <span>{countryDialCode}</span>
-                    </span>
-                  </label>
-                  <div className="relative flex items-center">
-                    <div className="absolute left-3 pointer-events-none">
-                      <CountryFlag iso={countryIso} size="sm" />
-                    </div>
-                    <input
-                      type="text"
-                      list="countries-datalist"
-                      disabled={isFieldLocked("country")}
-                      value={country}
-                      onChange={(e) => syncCountryAndDialCode(e.target.value)}
-                      placeholder="e.g. India, UAE, USA"
-                      className="w-full pl-10 pr-3 py-2 rounded-xl bg-white border border-slate-200 text-slate-900 font-semibold focus:outline-none focus:ring-2 focus:ring-[#3B8CFF]"
-                    />
-                    <datalist id="countries-datalist">
-                      {ALL_COUNTRIES.map((c) => (
-                        <option key={c.iso} value={c.name}>
-                          {c.name} ({c.code})
-                        </option>
-                      ))}
-                    </datalist>
-                  </div>
-                </div>
-
-                <div>
-                  <label className="block text-[10px] text-slate-400 mb-1">Pin</label>
-                  <input
-                    type="text"
-                    disabled={isFieldLocked("pinCode")}
-                    value={pinCode}
-                    onChange={(e) => setPinCode(e.target.value)}
-                    className="w-full px-3 py-2 rounded-xl bg-white border border-slate-200 text-slate-900 focus:outline-none focus:ring-2 focus:ring-[#3B8CFF]"
-                  />
-                </div>
-              </div>
-
-              {/* Mobile (Real-Time Synced Flag + Strict Validation), Email & PAN Card */}
-              <div className="grid grid-cols-1 sm:grid-cols-3 gap-3.5">
-                {/* 1. AUTO-ASSIGNED COUNTRY FLAG & STRICT DIGIT VALIDATION */}
-                <div>
-                  <div className="flex items-center justify-between mb-1">
-                    <label className="text-[11px] font-bold text-slate-700">
-                      Mobile Number * (Exactly {targetDigitLength} Digits)
-                    </label>
-                    <span
-                      className={`text-[10px] font-semibold px-2 py-0.5 rounded-full transition ${
-                        mobile.length === targetDigitLength
-                          ? "bg-emerald-100 text-emerald-700"
-                          : mobile.length > 0
-                          ? "bg-amber-100 text-amber-800"
-                          : "text-slate-400"
-                      }`}
+              <div className="space-y-4">
+                {/* Passport-Size Photo aligned beside Name & Correspondence Address */}
+                <div className="flex flex-col sm:flex-row items-start gap-4">
+                  <div className="relative group flex-shrink-0 w-fit">
+                    <label
+                      className={`block w-[94px] h-[122px] rounded-xl border border-dashed border-slate-300 bg-[#F8FAFC] overflow-hidden transition relative shadow-2xs ${isFieldLocked("photoUrl")
+                        ? "opacity-75 cursor-not-allowed"
+                        : "hover:border-[#3B8CFF] hover:bg-blue-50/40 cursor-pointer"
+                        }`}
+                      title="Upload Passport Photo"
                     >
-                      {mobile.length === targetDigitLength
-                        ? `✓ ${targetDigitLength}/${targetDigitLength} Digits Complete`
-                        : mobile.length > 0
-                        ? `${mobile.length}/${targetDigitLength} Digits (Need ${targetDigitLength - mobile.length} more)`
-                        : `0/${targetDigitLength} Digits`}
-                    </span>
-                  </div>
-
-                  <div className="relative flex items-center">
-                    {/* Interactive Country Code Pill with Flag Image */}
-                    <div className="relative">
+                      {photoUrl ? (
+                        <>
+                          <img
+                            src={photoUrl}
+                            alt="Applicant Passport Photo"
+                            className="w-full h-full object-cover"
+                          />
+                          {!isFieldLocked("photoUrl") && (
+                            <div className="absolute inset-0 bg-slate-900/45 opacity-0 group-hover:opacity-100 transition flex flex-col items-center justify-center text-white text-[10px] font-semibold gap-0.5">
+                              <Camera className="w-3.5 h-3.5" />
+                              <span>Change</span>
+                            </div>
+                          )}
+                        </>
+                      ) : (
+                        <div className="w-full h-full flex flex-col items-center justify-center text-slate-400 group-hover:text-[#3B8CFF] px-1.5 text-center gap-1">
+                          <Camera className="w-4 h-4" />
+                          <span className="text-[9px] font-semibold leading-tight">
+                            Passport Photo
+                          </span>
+                        </div>
+                      )}
+                      <input
+                        type="file"
+                        accept="image/*"
+                        disabled={isFieldLocked("photoUrl")}
+                        className="hidden"
+                        onChange={async (e) => {
+                          const file = e.target.files?.[0];
+                          if (!file || isFieldLocked("photoUrl")) return;
+                          try {
+                            const dataUrl = await resizeEnquiryPassportPhoto(file);
+                            setPhotoUrl(dataUrl);
+                            if (error) setError("");
+                          } catch {
+                            setError("Please upload a valid image file for the passport photo.");
+                          }
+                          e.target.value = "";
+                        }}
+                      />
+                    </label>
+                    {photoUrl && !isFieldLocked("photoUrl") && (
                       <button
                         type="button"
-                        disabled={isFieldLocked("mobile") || isFieldLocked("country")}
-                        onClick={() => setIsCountryPickerOpen(!isCountryPickerOpen)}
-                        className="px-3 py-2 rounded-l-xl bg-[#F8FAFC] hover:bg-slate-100 border border-r-0 border-slate-200 text-slate-800 font-bold text-xs flex items-center gap-1.5 transition select-none"
+                        onClick={() => setPhotoUrl("")}
+                        className="absolute -top-1.5 -right-1.5 w-5 h-5 rounded-full bg-white border border-slate-200 text-slate-500 hover:text-rose-600 hover:border-rose-300 shadow-xs flex items-center justify-center opacity-0 group-hover:opacity-100 transition cursor-pointer"
+                        title="Remove photo"
                       >
-                        <CountryFlag iso={countryIso} size="sm" />
-                        <span>{countryDialCode}</span>
-                        <ChevronDown className="w-3 h-3 text-slate-400" />
+                        <X className="w-3 h-3" />
                       </button>
+                    )}
+                  </div>
 
-                      {/* Dropdown for quick country selection with search */}
-                      {isCountryPickerOpen && (
-                        <div className="absolute left-0 top-full mt-1 z-50 bg-white rounded-2xl shadow-xl border border-slate-200/90 w-64 max-h-64 overflow-hidden flex flex-col p-1.5 animate-in fade-in">
-                          <div className="p-1.5 border-b border-slate-100">
-                            <div className="relative flex items-center">
-                              <Search className="w-3.5 h-3.5 text-slate-400 absolute left-2.5" />
-                              <input
-                                type="text"
-                                autoFocus
-                                value={countrySearchQuery}
-                                onChange={(e) => setCountrySearchQuery(e.target.value)}
-                                placeholder="Search country or code..."
-                                className="w-full pl-8 pr-2 py-1 text-xs rounded-lg bg-slate-50 border border-slate-200 focus:outline-none"
-                              />
+                  <div className="flex-1 min-w-0 w-full space-y-3.5">
+                    {/* Name Row */}
+                    <div className="grid grid-cols-1 sm:grid-cols-12 gap-3 items-end">
+                      <div className="sm:col-span-2">
+                        <label className="block text-[11px] font-bold text-slate-700 mb-1">
+                          Name: Mr./Ms./Mrs.
+                        </label>
+                        <select
+                          value={salutation}
+                          disabled={isFieldLocked("salutation")}
+                          onChange={(e: any) => setSalutation(e.target.value)}
+                          className="w-full px-3 py-2 rounded-xl bg-[#F8FAFC] border border-slate-200 text-slate-900 font-semibold focus:outline-none focus:ring-2 focus:ring-[#3B8CFF]"
+                        >
+                          <option value="Mr.">Mr.</option>
+                          <option value="Ms.">Ms.</option>
+                          <option value="Mrs.">Mrs.</option>
+                        </select>
+                      </div>
+
+                      <div className="sm:col-span-3">
+                        <label className="block text-[10px] text-slate-400 mb-1">First Name *</label>
+                        <input
+                          type="text"
+                          required
+                          disabled={isFieldLocked("firstName")}
+                          value={firstName}
+                          onChange={(e) => setFirstName(e.target.value)}
+                          placeholder="e.g. Rajesh"
+                          className="w-full px-3 py-2 rounded-xl bg-white border border-slate-200 text-slate-900 font-medium focus:outline-none focus:ring-2 focus:ring-[#3B8CFF]"
+                        />
+                      </div>
+
+                      <div className="sm:col-span-3">
+                        <label className="block text-[10px] text-slate-400 mb-1">Middle Name</label>
+                        <input
+                          type="text"
+                          disabled={isFieldLocked("middleName")}
+                          value={middleName}
+                          onChange={(e) => setMiddleName(e.target.value)}
+                          placeholder="e.g. Kumar"
+                          className="w-full px-3 py-2 rounded-xl bg-white border border-slate-200 text-slate-900 font-medium focus:outline-none focus:ring-2 focus:ring-[#3B8CFF]"
+                        />
+                      </div>
+
+                      <div className="sm:col-span-4">
+                        <label className="block text-[10px] text-slate-400 mb-1">Last Name *</label>
+                        <input
+                          type="text"
+                          required
+                          disabled={isFieldLocked("lastName")}
+                          value={lastName}
+                          onChange={(e) => setLastName(e.target.value)}
+                          placeholder="e.g. Sharma"
+                          className="w-full px-3 py-2 rounded-xl bg-white border border-slate-200 text-slate-900 font-medium focus:outline-none focus:ring-2 focus:ring-[#3B8CFF]"
+                        />
+                      </div>
+                    </div>
+
+                    {/* Correspondence Address */}
+                    <div>
+                      <label className="block text-[11px] font-bold text-slate-700 mb-1">
+                        Correspondence Address:
+                      </label>
+                      <input
+                        type="text"
+                        disabled={isFieldLocked("address")}
+                        value={address}
+                        onChange={(e) => setAddress(e.target.value)}
+                        placeholder="House / Flat No., Street, Landmark..."
+                        className="w-full px-3 py-2 rounded-xl bg-white border border-slate-200 text-slate-900 focus:outline-none focus:ring-2 focus:ring-[#3B8CFF]"
+                      />
+                    </div>
+                  </div>
+                </div>
+
+                {/* City, State, Country (with Real-Time Flag & Dial Code Auto-Sync), Pin */}
+                <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
+                  <div>
+                    <label className="block text-[10px] text-slate-400 mb-1">City</label>
+                    <input
+                      type="text"
+                      disabled={isFieldLocked("city")}
+                      value={city}
+                      onChange={(e) => setCity(e.target.value)}
+                      className="w-full px-3 py-2 rounded-xl bg-white border border-slate-200 text-slate-900 focus:outline-none focus:ring-2 focus:ring-[#3B8CFF]"
+                    />
+                  </div>
+                  <div>
+                    <label className="block text-[10px] text-slate-400 mb-1">State</label>
+                    <input
+                      type="text"
+                      disabled={isFieldLocked("state")}
+                      value={state}
+                      onChange={(e) => setState(e.target.value)}
+                      className="w-full px-3 py-2 rounded-xl bg-white border border-slate-200 text-slate-900 focus:outline-none focus:ring-2 focus:ring-[#3B8CFF]"
+                    />
+                  </div>
+
+                  {/* Real-Time Synced Country Field with Flag Preview */}
+                  <div className="relative">
+                    <label className="block text-[10px] text-slate-400 mb-1 flex items-center justify-between">
+                      <span>Country *</span>
+                      <span className="text-[10px] text-[#3B8CFF] font-semibold flex items-center gap-1">
+                        <CountryFlag iso={countryIso} size="xs" />
+                        <span>{countryDialCode}</span>
+                      </span>
+                    </label>
+                    <div className="relative flex items-center">
+                      <div className="absolute left-3 pointer-events-none">
+                        <CountryFlag iso={countryIso} size="sm" />
+                      </div>
+                      <input
+                        type="text"
+                        list="countries-datalist"
+                        disabled={isFieldLocked("country")}
+                        value={country}
+                        onChange={(e) => syncCountryAndDialCode(e.target.value)}
+                        placeholder="e.g. India, UAE, USA"
+                        className="w-full pl-10 pr-3 py-2 rounded-xl bg-white border border-slate-200 text-slate-900 font-semibold focus:outline-none focus:ring-2 focus:ring-[#3B8CFF]"
+                      />
+                      <datalist id="countries-datalist">
+                        {ALL_COUNTRIES.map((c) => (
+                          <option key={c.iso} value={c.name}>
+                            {c.name} ({c.code})
+                          </option>
+                        ))}
+                      </datalist>
+                    </div>
+                  </div>
+
+                  <div>
+                    <label className="block text-[10px] text-slate-400 mb-1">Pin</label>
+                    <input
+                      type="text"
+                      disabled={isFieldLocked("pinCode")}
+                      value={pinCode}
+                      onChange={(e) => setPinCode(e.target.value)}
+                      className="w-full px-3 py-2 rounded-xl bg-white border border-slate-200 text-slate-900 focus:outline-none focus:ring-2 focus:ring-[#3B8CFF]"
+                    />
+                  </div>
+                </div>
+
+                {/* Mobile (Real-Time Synced Flag + Strict Validation), Email & PAN Card */}
+                <div className="grid grid-cols-1 sm:grid-cols-3 gap-3.5">
+                  {/* 1. AUTO-ASSIGNED COUNTRY FLAG & STRICT DIGIT VALIDATION */}
+                  <div>
+                    <div className="flex items-center justify-between mb-1">
+                      <label className="text-[11px] font-bold text-slate-700">
+                        Mobile Number * (Exactly {targetDigitLength} Digits)
+                      </label>
+                      <span
+                        className={`text-[10px] font-semibold px-2 py-0.5 rounded-full transition ${mobile.length === targetDigitLength
+                          ? "bg-emerald-100 text-emerald-700"
+                          : mobile.length > 0
+                            ? "bg-amber-100 text-amber-800"
+                            : "text-slate-400"
+                          }`}
+                      >
+                        {mobile.length === targetDigitLength
+                          ? `✓ ${targetDigitLength}/${targetDigitLength} Digits Complete`
+                          : mobile.length > 0
+                            ? `${mobile.length}/${targetDigitLength} Digits (Need ${targetDigitLength - mobile.length} more)`
+                            : `0/${targetDigitLength} Digits`}
+                      </span>
+                    </div>
+
+                    <div className="relative flex items-center">
+                      {/* Interactive Country Code Pill with Flag Image */}
+                      <div className="relative">
+                        <button
+                          type="button"
+                          disabled={isFieldLocked("mobile") || isFieldLocked("country")}
+                          onClick={() => setIsCountryPickerOpen(!isCountryPickerOpen)}
+                          className="px-3 py-2 rounded-l-xl bg-[#F8FAFC] hover:bg-slate-100 border border-r-0 border-slate-200 text-slate-800 font-bold text-xs flex items-center gap-1.5 transition select-none"
+                        >
+                          <CountryFlag iso={countryIso} size="sm" />
+                          <span>{countryDialCode}</span>
+                          <ChevronDown className="w-3 h-3 text-slate-400" />
+                        </button>
+
+                        {/* Dropdown for quick country selection with search */}
+                        {isCountryPickerOpen && (
+                          <div className="absolute left-0 top-full mt-1 z-50 bg-white rounded-2xl shadow-xl border border-slate-200/90 w-64 max-h-64 overflow-hidden flex flex-col p-1.5 animate-in fade-in">
+                            <div className="p-1.5 border-b border-slate-100">
+                              <div className="relative flex items-center">
+                                <Search className="w-3.5 h-3.5 text-slate-400 absolute left-2.5" />
+                                <input
+                                  type="text"
+                                  autoFocus
+                                  value={countrySearchQuery}
+                                  onChange={(e) => setCountrySearchQuery(e.target.value)}
+                                  placeholder="Search country or code..."
+                                  className="w-full pl-8 pr-2 py-1 text-xs rounded-lg bg-slate-50 border border-slate-200 focus:outline-none"
+                                />
+                              </div>
+                            </div>
+                            <div className="overflow-y-auto flex-1 p-1 space-y-0.5">
+                              {filteredCountries.map((item) => (
+                                <button
+                                  key={item.iso}
+                                  type="button"
+                                  onClick={() => selectCountryItem(item)}
+                                  className="w-full px-2.5 py-1.5 rounded-lg text-left text-xs hover:bg-[#F0F6FF] hover:text-[#3B8CFF] flex items-center justify-between transition group"
+                                >
+                                  <span className="flex items-center gap-2 truncate">
+                                    <CountryFlag iso={item.iso} size="sm" />
+                                    <span className="font-medium text-slate-800 group-hover:text-[#3B8CFF] truncate">
+                                      {item.name}
+                                    </span>
+                                  </span>
+                                  <strong className="text-slate-500 font-mono text-[11px] ml-1">{item.code}</strong>
+                                </button>
+                              ))}
                             </div>
                           </div>
-                          <div className="overflow-y-auto flex-1 p-1 space-y-0.5">
-                            {filteredCountries.map((item) => (
+                        )}
+                      </div>
+
+                      <input
+                        type="tel"
+                        required
+                        disabled={isFieldLocked("mobile")}
+                        inputMode="numeric"
+                        value={mobile}
+                        onChange={handleMobileChange}
+                        placeholder={targetDigitLength === 10 ? "9876543210" : "501234567"}
+                        maxLength={targetDigitLength}
+                        className={`flex-1 px-3 py-2 rounded-r-xl bg-white border font-bold text-xs tracking-widest focus:outline-none focus:ring-2 transition ${mobile.length === targetDigitLength
+                          ? "border-emerald-400 text-emerald-950 focus:ring-emerald-400"
+                          : mobile.length > 0
+                            ? "border-amber-300 text-slate-900 focus:ring-amber-400"
+                            : "border-slate-200 text-slate-900 focus:ring-[#3B8CFF]"
+                          }`}
+                      />
+                    </div>
+                    <p className="text-[10px] text-slate-400 mt-1">
+                      Auto-synced with <strong>{country}</strong> ({countryDialCode}). Enter exactly {targetDigitLength} digits.
+                    </p>
+                  </div>
+
+                  {/* 2. AUTO-SUGGESTION EMAIL INPUT */}
+                  <div className="relative">
+                    <div className="flex items-center justify-between mb-1">
+                      <label className="text-[11px] font-bold text-slate-700">
+                        Email Address *
+                      </label>
+                      <span className="text-[10px] text-slate-400">
+                        Type <strong className="text-[#3B8CFF]">@</strong> for quick domain suggestions
+                      </span>
+                    </div>
+
+                    <div className="relative">
+                      <input
+                        type="email"
+                        disabled={isFieldLocked("email")}
+                        value={email}
+                        onChange={(e) => setEmail(e.target.value)}
+                        onFocus={() => setIsEmailFocused(true)}
+                        onBlur={() => {
+                          setTimeout(() => setIsEmailFocused(false), 200);
+                        }}
+                        placeholder="rajesh.sharma@gmail.com"
+                        className="w-full px-3 py-2 rounded-xl bg-white border border-slate-200 text-slate-900 text-xs focus:outline-none focus:ring-2 focus:ring-[#3B8CFF]"
+                      />
+
+                      {/* Floating Auto-Suggestion Dropdown */}
+                      {showEmailSuggestions && matchingDomains.length > 0 && (
+                        <div className="absolute left-0 right-0 top-full mt-1.5 z-50 bg-white rounded-2xl shadow-xl border border-slate-200/90 p-2 space-y-1 animate-in fade-in zoom-in-95 duration-100">
+                          <div className="text-[10px] font-bold text-slate-400 px-2 py-1 uppercase tracking-wider">
+                            Select Domain Suggestion:
+                          </div>
+                          <div className="grid grid-cols-2 gap-1">
+                            {matchingDomains.map((dom) => (
                               <button
-                                key={item.iso}
+                                key={dom}
                                 type="button"
-                                onClick={() => selectCountryItem(item)}
-                                className="w-full px-2.5 py-1.5 rounded-lg text-left text-xs hover:bg-[#F0F6FF] hover:text-[#3B8CFF] flex items-center justify-between transition group"
+                                onMouseDown={(e) => {
+                                  e.preventDefault();
+                                  applyEmailDomain(dom);
+                                }}
+                                className="px-2.5 py-1.5 rounded-lg text-left text-xs text-slate-700 hover:bg-[#F0F6FF] hover:text-[#3B8CFF] font-medium flex items-center justify-between transition group"
                               >
-                                <span className="flex items-center gap-2 truncate">
-                                  <CountryFlag iso={item.iso} size="sm" />
-                                  <span className="font-medium text-slate-800 group-hover:text-[#3B8CFF] truncate">
-                                    {item.name}
-                                  </span>
+                                <span className="truncate">
+                                  {emailPrefix ? `${emailPrefix}@` : "@"}
+                                  <strong className="text-slate-900 group-hover:text-[#3B8CFF]">{dom}</strong>
                                 </span>
-                                <strong className="text-slate-500 font-mono text-[11px] ml-1">{item.code}</strong>
+                                <AtSign className="w-3 h-3 text-slate-300 group-hover:text-[#3B8CFF]" />
                               </button>
                             ))}
                           </div>
@@ -1388,541 +1612,463 @@ export function UrbanGaonEnquiryModal({
                       )}
                     </div>
 
-                    <input
-                      type="tel"
-                      required
-                      disabled={isFieldLocked("mobile")}
-                      inputMode="numeric"
-                      value={mobile}
-                      onChange={handleMobileChange}
-                      placeholder={targetDigitLength === 10 ? "9876543210" : "501234567"}
-                      maxLength={targetDigitLength}
-                      className={`flex-1 px-3 py-2 rounded-r-xl bg-white border font-bold text-xs tracking-widest focus:outline-none focus:ring-2 transition ${
-                        mobile.length === targetDigitLength
-                          ? "border-emerald-400 text-emerald-950 focus:ring-emerald-400"
-                          : mobile.length > 0
-                          ? "border-amber-300 text-slate-900 focus:ring-amber-400"
-                          : "border-slate-200 text-slate-900 focus:ring-[#3B8CFF]"
-                      }`}
-                    />
+                    {/* Quick Domain Quick-Pill Badges */}
+                    <div className="flex flex-wrap items-center gap-1.5 mt-1.5">
+                      <span className="text-[10px] text-slate-400">Quick domains:</span>
+                      {["gmail.com", "yahoo.com", "outlook.com", "icloud.com"].map((dom) => (
+                        <button
+                          key={dom}
+                          type="button"
+                          disabled={isFieldLocked("email")}
+                          onClick={() => applyEmailDomain(dom)}
+                          className="px-2 py-0.5 rounded-md bg-[#F8FAFC] hover:bg-[#F0F6FF] hover:text-[#3B8CFF] text-[10px] font-semibold text-slate-600 border border-slate-200 transition"
+                        >
+                          @{dom}
+                        </button>
+                      ))}
+                    </div>
                   </div>
-                  <p className="text-[10px] text-slate-400 mt-1">
-                    Auto-synced with <strong>{country}</strong> ({countryDialCode}). Enter exactly {targetDigitLength} digits.
-                  </p>
-                </div>
 
-                {/* 2. AUTO-SUGGESTION EMAIL INPUT */}
-                <div className="relative">
-                  <div className="flex items-center justify-between mb-1">
-                    <label className="text-[11px] font-bold text-slate-700">
-                      Email Address *
-                    </label>
-                    <span className="text-[10px] text-slate-400">
-                      Type <strong className="text-[#3B8CFF]">@</strong> for quick domain suggestions
+                  {/* 3. PAN CARD NUMBER (OPTIONAL) */}
+                  <div>
+                    <div className="flex items-center justify-between mb-1">
+                      <label className="text-[11px] font-bold text-slate-700">
+                        PAN Card <span className="text-slate-400 font-normal">(Optional)</span>
+                      </label>
+                      {panCard.length > 0 && (
+                        <span
+                          className={`text-[10px] font-semibold px-2 py-0.5 rounded-full transition ${/^[A-Z]{5}[0-9]{4}[A-Z]$/.test(panCard)
+                            ? "bg-emerald-100 text-emerald-700"
+                            : "bg-amber-100 text-amber-800"
+                            }`}
+                        >
+                          {/^[A-Z]{5}[0-9]{4}[A-Z]$/.test(panCard)
+                            ? "Valid PAN"
+                            : `${panCard.length}/10`}
+                        </span>
+                      )}
+                    </div>
+                    <input
+                      type="text"
+                      maxLength={10}
+                      disabled={isFieldLocked("panCard")}
+                      value={panCard}
+                      onChange={(e) => {
+                        if (isFieldLocked("panCard")) return;
+                        const formatted = e.target.value
+                          .toUpperCase()
+                          .replace(/[^A-Z0-9]/g, "")
+                          .slice(0, 10);
+                        setPanCard(formatted);
+                        if (error) setError("");
+                      }}
+                      placeholder="e.g. ABCDE1234F"
+                      className="w-full px-3 py-2 rounded-xl bg-white border border-slate-200 text-slate-900 font-semibold uppercase tracking-wider focus:outline-none focus:ring-2 focus:ring-[#3B8CFF]"
+                    />
+                    <span className="text-[10px] text-slate-400 block mt-1">
+                      Format: 5 letters + 4 digits + 1 letter
                     </span>
                   </div>
+                </div>
+              </div>
 
-                  <div className="relative">
-                    <input
-                      type="email"
-                      disabled={isFieldLocked("email")}
-                      value={email}
-                      onChange={(e) => setEmail(e.target.value)}
-                      onFocus={() => setIsEmailFocused(true)}
-                      onBlur={() => {
-                        setTimeout(() => setIsEmailFocused(false), 200);
-                      }}
-                      placeholder="rajesh.sharma@gmail.com"
-                      className="w-full px-3 py-2 rounded-xl bg-white border border-slate-200 text-slate-900 text-xs focus:outline-none focus:ring-2 focus:ring-[#3B8CFF]"
-                    />
+              {/* 2. DEMOGRAPHICS (4 Box Cards matching PDF) */}
+              <div className="grid grid-cols-1 sm:grid-cols-4 gap-3.5 pt-2">
+                {/* Date of Birth */}
+                <div className="p-3.5 rounded-2xl border border-slate-200 bg-[#F8FAFC] space-y-1.5">
+                  <label className="block text-[11px] font-bold text-slate-700">Date of Birth:</label>
+                  <input
+                    type="date"
+                    disabled={isFieldLocked("dob")}
+                    value={dob}
+                    onChange={(e) => setDob(e.target.value)}
+                    className="w-full px-2 py-1.5 rounded-lg bg-white border border-slate-200 text-slate-800 text-xs"
+                  />
+                  <span className="text-[9px] text-slate-400 block text-center">DD-MM-YYYY</span>
+                </div>
 
-                    {/* Floating Auto-Suggestion Dropdown */}
-                    {showEmailSuggestions && matchingDomains.length > 0 && (
-                      <div className="absolute left-0 right-0 top-full mt-1.5 z-50 bg-white rounded-2xl shadow-xl border border-slate-200/90 p-2 space-y-1 animate-in fade-in zoom-in-95 duration-100">
-                        <div className="text-[10px] font-bold text-slate-400 px-2 py-1 uppercase tracking-wider">
-                          Select Domain Suggestion:
-                        </div>
-                        <div className="grid grid-cols-2 gap-1">
-                          {matchingDomains.map((dom) => (
-                            <button
-                              key={dom}
-                              type="button"
-                              onMouseDown={(e) => {
-                                e.preventDefault();
-                                applyEmailDomain(dom);
-                              }}
-                              className="px-2.5 py-1.5 rounded-lg text-left text-xs text-slate-700 hover:bg-[#F0F6FF] hover:text-[#3B8CFF] font-medium flex items-center justify-between transition group"
-                            >
-                              <span className="truncate">
-                                {emailPrefix ? `${emailPrefix}@` : "@"}
-                                <strong className="text-slate-900 group-hover:text-[#3B8CFF]">{dom}</strong>
-                              </span>
-                              <AtSign className="w-3 h-3 text-slate-300 group-hover:text-[#3B8CFF]" />
-                            </button>
-                          ))}
-                        </div>
-                      </div>
-                    )}
+                {/* Marital Status */}
+                <div className="p-3.5 rounded-2xl border border-slate-200 bg-[#F8FAFC] space-y-1.5">
+                  <label className="block text-[11px] font-bold text-slate-700">Marital Status</label>
+                  <div className="flex items-center gap-3">
+                    <label className="flex items-center gap-1 text-[11px] cursor-pointer">
+                      <input
+                        type="radio"
+                        name="marital"
+                        disabled={isFieldLocked("maritalStatus")}
+                        checked={maritalStatus === "Single"}
+                        onChange={() => setMaritalStatus("Single")}
+                        className="text-[#3B8CFF]"
+                      />
+                      <span>Single</span>
+                    </label>
+                    <label className="flex items-center gap-1 text-[11px] cursor-pointer">
+                      <input
+                        type="radio"
+                        name="marital"
+                        disabled={isFieldLocked("maritalStatus")}
+                        checked={maritalStatus === "Married"}
+                        onChange={() => setMaritalStatus("Married")}
+                        className="text-[#3B8CFF]"
+                      />
+                      <span>Married</span>
+                    </label>
                   </div>
+                  {maritalStatus === "Married" && (
+                    <input
+                      type="text"
+                      disabled={isFieldLocked("childrenCount")}
+                      value={childrenCount}
+                      onChange={(e) => setChildrenCount(e.target.value)}
+                      placeholder="If married, No. of Children..."
+                      className="w-full px-2 py-1 text-[11px] rounded bg-white border border-slate-200"
+                    />
+                  )}
+                </div>
 
-                  {/* Quick Domain Quick-Pill Badges */}
-                  <div className="flex flex-wrap items-center gap-1.5 mt-1.5">
-                    <span className="text-[10px] text-slate-400">Quick domains:</span>
-                    {["gmail.com", "yahoo.com", "outlook.com", "icloud.com"].map((dom) => (
-                      <button
-                        key={dom}
-                        type="button"
-                        disabled={isFieldLocked("email")}
-                        onClick={() => applyEmailDomain(dom)}
-                        className="px-2 py-0.5 rounded-md bg-[#F8FAFC] hover:bg-[#F0F6FF] hover:text-[#3B8CFF] text-[10px] font-semibold text-slate-600 border border-slate-200 transition"
-                      >
-                        @{dom}
-                      </button>
+                {/* Residential Status Dropdown */}
+                <div className="p-3.5 rounded-2xl border border-slate-200 bg-[#F8FAFC] space-y-1.5">
+                  <label className="block text-[11px] font-bold text-slate-700">Residential Status</label>
+                  <select
+                    disabled={isFieldLocked("residentialStatus")}
+                    value={residentialStatus}
+                    onChange={(e) => setResidentialStatus(e.target.value)}
+                    className="w-full px-2.5 py-2 rounded-xl bg-white border border-slate-200 text-slate-900 text-xs font-medium focus:outline-none focus:ring-2 focus:ring-[#3B8CFF] cursor-pointer"
+                  >
+                    <option value="-None-">-None-</option>
+                    <option value="Resident">Resident</option>
+                    <option value="Non-Resident">Non-Resident</option>
+                    <option value="Foreign National of Indian Origin">Foreign National of Indian Origin</option>
+                  </select>
+                </div>
+
+                {/* Purpose of Purchase */}
+                <div className="p-3.5 rounded-2xl border border-slate-200 bg-[#F8FAFC] space-y-1">
+                  <label className="block text-[11px] font-bold text-slate-700">Purpose of Purchase</label>
+                  <div className="space-y-1.5 text-[11px] pt-1">
+                    {["Investment", "End Use"].map((p) => (
+                      <label key={p} className="flex items-center gap-1.5 cursor-pointer">
+                        <input
+                          type="radio"
+                          name="purpose"
+                          disabled={isFieldLocked("purposeOfPurchase")}
+                          checked={purposeOfPurchase === p}
+                          onChange={() => setPurposeOfPurchase(p as any)}
+                          className="text-[#3B8CFF]"
+                        />
+                        <span className="font-medium">{p}</span>
+                      </label>
                     ))}
                   </div>
                 </div>
+              </div>
 
-                {/* 3. PAN CARD NUMBER (OPTIONAL) */}
+              {/* 3. CUSTOMER PROFILE & EMPLOYMENT DETAILS */}
+              <div className="p-4 sm:p-5 rounded-2xl border border-slate-200 bg-white space-y-3.5">
                 <div>
-                  <div className="flex items-center justify-between mb-1">
-                    <label className="text-[11px] font-bold text-slate-700">
-                      PAN Card <span className="text-slate-400 font-normal">(Optional)</span>
-                    </label>
-                    {panCard.length > 0 && (
-                      <span
-                        className={`text-[10px] font-semibold px-2 py-0.5 rounded-full transition ${
-                          /^[A-Z]{5}[0-9]{4}[A-Z]$/.test(panCard)
-                            ? "bg-emerald-100 text-emerald-700"
-                            : "bg-amber-100 text-amber-800"
-                        }`}
-                      >
-                        {/^[A-Z]{5}[0-9]{4}[A-Z]$/.test(panCard)
-                          ? "Valid PAN"
-                          : `${panCard.length}/10`}
-                      </span>
-                    )}
+                  <label className="block text-[11px] font-bold text-slate-700 mb-1.5">Customer Profile:</label>
+                  <select
+                    disabled={isFieldLocked("customerProfile")}
+                    value={customerProfile}
+                    onChange={(e) => setCustomerProfile(e.target.value)}
+                    className="w-full sm:max-w-md px-3 py-2 rounded-xl bg-[#F8FAFC] border border-slate-200 text-slate-900 font-medium focus:outline-none focus:ring-2 focus:ring-[#3B8CFF] text-xs cursor-pointer"
+                  >
+                    <option value="-None-">-None-</option>
+                    <option value="Self Employed">Self Employed</option>
+                    <option value="Private Service">Private Service</option>
+                    <option value="Govt. Service">Govt. Service</option>
+                    <option value="Retired">Retired</option>
+                    <option value="NRI">NRI</option>
+                    <option value="Housewife">Housewife</option>
+                  </select>
+                </div>
+
+                <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-3 pt-2">
+                  {/* 1. Company Name */}
+                  <div>
+                    <label className="block text-[10px] text-slate-400 mb-1 font-semibold">Company Name</label>
+                    <input
+                      type="text"
+                      disabled={isFieldLocked("companyName")}
+                      value={companyName}
+                      onChange={(e) => setCompanyName(e.target.value)}
+                      placeholder="e.g. Infosys / Self-Practicing"
+                      className="w-full px-3 py-2 rounded-xl bg-[#F8FAFC] border border-slate-200 text-slate-900 text-xs focus:outline-none focus:ring-2 focus:ring-[#3B8CFF]"
+                    />
                   </div>
-                  <input
-                    type="text"
-                    maxLength={10}
-                    disabled={isFieldLocked("panCard")}
-                    value={panCard}
-                    onChange={(e) => {
-                      if (isFieldLocked("panCard")) return;
-                      const formatted = e.target.value
-                        .toUpperCase()
-                        .replace(/[^A-Z0-9]/g, "")
-                        .slice(0, 10);
-                      setPanCard(formatted);
-                      if (error) setError("");
-                    }}
-                    placeholder="e.g. ABCDE1234F"
-                    className="w-full px-3 py-2 rounded-xl bg-white border border-slate-200 text-slate-900 font-semibold uppercase tracking-wider focus:outline-none focus:ring-2 focus:ring-[#3B8CFF]"
-                  />
-                  <span className="text-[10px] text-slate-400 block mt-1">
-                    Format: 5 letters + 4 digits + 1 letter
-                  </span>
+
+                  {/* 2. Industry Type Dropdown */}
+                  <div>
+                    <label className="block text-[10px] text-slate-400 mb-1 font-semibold">Industry Type</label>
+                    <select
+                      disabled={isFieldLocked("industryType")}
+                      value={industryType}
+                      onChange={(e) => setIndustryType(e.target.value)}
+                      className="w-full px-3 py-2 rounded-xl bg-[#F8FAFC] border border-slate-200 text-slate-900 text-xs font-medium focus:outline-none focus:ring-2 focus:ring-[#3B8CFF] cursor-pointer truncate"
+                    >
+                      {INDUSTRY_TYPES_LIST.map((ind) => (
+                        <option key={ind} value={ind}>
+                          {ind}
+                        </option>
+                      ))}
+                    </select>
+                  </div>
+
+                  {/* 3. Designation Dropdown (45 options) */}
+                  <div>
+                    <label className="block text-[10px] text-slate-400 mb-1 font-semibold">Designation</label>
+                    <select
+                      disabled={isFieldLocked("designation")}
+                      value={designation}
+                      onChange={(e) => setDesignation(e.target.value)}
+                      className="w-full px-3 py-2 rounded-xl bg-[#F8FAFC] border border-slate-200 text-slate-900 text-xs font-medium focus:outline-none focus:ring-2 focus:ring-[#3B8CFF] cursor-pointer truncate"
+                    >
+                      {DESIGNATIONS_LIST.map((des) => (
+                        <option key={des} value={des}>
+                          {des}
+                        </option>
+                      ))}
+                    </select>
+                  </div>
+
+                  {/* 4. Department */}
+                  <div>
+                    <label className="block text-[10px] text-slate-400 mb-1 font-semibold">Department</label>
+                    <input
+                      type="text"
+                      disabled={isFieldLocked("department")}
+                      value={department}
+                      onChange={(e) => setDepartment(e.target.value)}
+                      placeholder="e.g. Engineering / Sales"
+                      className="w-full px-3 py-2 rounded-xl bg-[#F8FAFC] border border-slate-200 text-slate-900 text-xs focus:outline-none focus:ring-2 focus:ring-[#3B8CFF]"
+                    />
+                  </div>
+
+                  {/* 5. Annual Income Dropdown (Equally sized compact column) */}
+                  <div>
+                    <label className="block text-[10px] text-slate-400 mb-1 font-semibold">Annual Income</label>
+                    <select
+                      disabled={isFieldLocked("annualIncome")}
+                      value={annualIncome}
+                      onChange={(e) => setAnnualIncome(e.target.value)}
+                      className="w-full px-3 py-2 rounded-xl bg-[#F8FAFC] border border-slate-200 text-slate-900 font-medium focus:outline-none focus:ring-2 focus:ring-[#3B8CFF] text-xs cursor-pointer truncate"
+                    >
+                      <option value="-None-">-None-</option>
+                      <option value="Upto 10 Lakhs">Upto 10 Lakhs</option>
+                      <option value="10-50 Lakhs">10-50 Lakhs</option>
+                      <option value="More than 50 Lakhs">More than 50 Lakhs</option>
+                      <option value="Prefer not to disclose">Prefer not to disclose</option>
+                    </select>
+                  </div>
                 </div>
               </div>
-            </div>
 
-            {/* 2. DEMOGRAPHICS (4 Box Cards matching PDF) */}
-            <div className="grid grid-cols-1 sm:grid-cols-4 gap-3.5 pt-2">
-              {/* Date of Birth */}
-              <div className="p-3.5 rounded-2xl border border-slate-200 bg-[#F8FAFC] space-y-1.5">
-                <label className="block text-[11px] font-bold text-slate-700">Date of Birth:</label>
-                <input
-                  type="date"
-                  disabled={isFieldLocked("dob")}
-                  value={dob}
-                  onChange={(e) => setDob(e.target.value)}
-                  className="w-full px-2 py-1.5 rounded-lg bg-white border border-slate-200 text-slate-800 text-xs"
-                />
-                <span className="text-[9px] text-slate-400 block text-center">DD-MM-YYYY</span>
-              </div>
+              {/* 4. HOW DID YOU FIRST HEAR ABOUT THIS PROJECT */}
+              <div className="p-4 sm:p-5 rounded-2xl border border-slate-200 bg-[#F8FAFC] space-y-3">
+                <label className="block text-[11px] font-bold text-slate-900">
+                  How did you first hear about this Project (Determines automated welcome email draft):
+                </label>
 
-              {/* Marital Status */}
-              <div className="p-3.5 rounded-2xl border border-slate-200 bg-[#F8FAFC] space-y-1.5">
-                <label className="block text-[11px] font-bold text-slate-700">Marital Status</label>
-                <div className="flex items-center gap-3">
-                  <label className="flex items-center gap-1 text-[11px] cursor-pointer">
-                    <input
-                      type="radio"
-                      name="marital"
-                      disabled={isFieldLocked("maritalStatus")}
-                      checked={maritalStatus === "Single"}
-                      onChange={() => setMaritalStatus("Single")}
-                      className="text-[#3B8CFF]"
-                    />
-                    <span>Single</span>
-                  </label>
-                  <label className="flex items-center gap-1 text-[11px] cursor-pointer">
-                    <input
-                      type="radio"
-                      name="marital"
-                      disabled={isFieldLocked("maritalStatus")}
-                      checked={maritalStatus === "Married"}
-                      onChange={() => setMaritalStatus("Married")}
-                      className="text-[#3B8CFF]"
-                    />
-                    <span>Married</span>
-                  </label>
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5 text-[11px]">
+                  {[
+                    "Newspaper/magazine ad",
+                    "Hoarding/billboard",
+                    "Email/SMS/ Whats app campaign",
+                    "Event/Exhibition",
+                    "Channel Partner",
+                    "Employee Referral",
+                    "Referral from friend/family/ Existing Customer",
+                    "Company website / social media / online search",
+                    "Real estate portal (e.g., Magic Bricks, 99acres)",
+                    "Other",
+                  ].map((src) => (
+                    <label key={src} className="flex items-start gap-2 cursor-pointer">
+                      <input
+                        type="radio"
+                        name="leadSource"
+                        disabled={isFieldLocked("sourceOption")}
+                        checked={sourceOption.startsWith(src)}
+                        onChange={() => setSourceOption(src)}
+                        className="mt-0.5 text-[#3B8CFF]"
+                      />
+                      <span>{src}</span>
+                    </label>
+                  ))}
                 </div>
-                {maritalStatus === "Married" && (
-                  <input
-                    type="text"
-                    disabled={isFieldLocked("childrenCount")}
-                    value={childrenCount}
-                    onChange={(e) => setChildrenCount(e.target.value)}
-                    placeholder="If married, No. of Children..."
-                    className="w-full px-2 py-1 text-[11px] rounded bg-white border border-slate-200"
-                  />
+
+                {/* Conditional input fields */}
+                {sourceOption === "Channel Partner" && (
+                  <div className="mt-2">
+                    <label className="block text-[10px] text-slate-500 mb-1">Channel Partner Name * (triggers Draft-6 email)</label>
+                    <input
+                      type="text"
+                      disabled={isFieldLocked("channelPartnerName")}
+                      value={channelPartnerName}
+                      onChange={(e) => setChannelPartnerName(e.target.value)}
+                      placeholder="e.g. Horizon Realty Partners"
+                      className="w-full px-3 py-2 rounded-xl bg-white border border-slate-200 text-xs"
+                    />
+                  </div>
+                )}
+                {sourceOption === "Employee Referral" && (
+                  <div className="mt-2">
+                    <label className="block text-[10px] text-slate-500 mb-1">Employee Referral Emp ID * (triggers Draft-4 email)</label>
+                    <input
+                      type="text"
+                      disabled={isFieldLocked("empId")}
+                      value={empId}
+                      onChange={(e) => setEmpId(e.target.value)}
+                      placeholder="e.g. EMP-9204"
+                      className="w-full px-3 py-2 rounded-xl bg-white border border-slate-200 text-xs"
+                    />
+                  </div>
+                )}
+                {sourceOption.includes("Referral from") && (
+                  <div className="mt-2">
+                    <label className="block text-[10px] text-slate-500 mb-1">Referral details / Existing Unit / Vendor Name * (triggers Draft-3 email)</label>
+                    <input
+                      type="text"
+                      disabled={isFieldLocked("referralDetails")}
+                      value={referralDetails}
+                      onChange={(e) => setReferralDetails(e.target.value)}
+                      placeholder="Referral from friend/family/ Existing Customer unit no. Name..."
+                      className="w-full px-3 py-2 rounded-xl bg-white border border-slate-200 text-xs"
+                    />
+                  </div>
+                )}
+                {sourceOption === "Other" && (
+                  <div className="mt-2">
+                    <label className="block text-[10px] text-slate-500 mb-1">Other source details</label>
+                    <input
+                      type="text"
+                      disabled={isFieldLocked("otherSource")}
+                      value={otherSource}
+                      onChange={(e) => setOtherSource(e.target.value)}
+                      placeholder="Other please specify..."
+                      className="w-full px-3 py-2 rounded-xl bg-white border border-slate-200 text-xs"
+                    />
+                  </div>
                 )}
               </div>
 
-              {/* Residential Status Dropdown */}
-              <div className="p-3.5 rounded-2xl border border-slate-200 bg-[#F8FAFC] space-y-1.5">
-                <label className="block text-[11px] font-bold text-slate-700">Residential Status</label>
-                <select
-                  disabled={isFieldLocked("residentialStatus")}
-                  value={residentialStatus}
-                  onChange={(e) => setResidentialStatus(e.target.value)}
-                  className="w-full px-2.5 py-2 rounded-xl bg-white border border-slate-200 text-slate-900 text-xs font-medium focus:outline-none focus:ring-2 focus:ring-[#3B8CFF] cursor-pointer"
-                >
-                  <option value="-None-">-None-</option>
-                  <option value="Resident">Resident</option>
-                  <option value="Non-Resident">Non-Resident</option>
-                  <option value="Foreign National of Indian Origin">Foreign National of Indian Origin</option>
-                </select>
-              </div>
-
-              {/* Purpose of Purchase */}
-              <div className="p-3.5 rounded-2xl border border-slate-200 bg-[#F8FAFC] space-y-1">
-                <label className="block text-[11px] font-bold text-slate-700">Purpose of Purchase</label>
-                <div className="space-y-1.5 text-[11px] pt-1">
-                  {["Investment", "End Use"].map((p) => (
-                    <label key={p} className="flex items-center gap-1.5 cursor-pointer">
-                      <input
-                        type="radio"
-                        name="purpose"
-                        disabled={isFieldLocked("purposeOfPurchase")}
-                        checked={purposeOfPurchase === p}
-                        onChange={() => setPurposeOfPurchase(p as any)}
-                        className="text-[#3B8CFF]"
-                      />
-                      <span className="font-medium">{p}</span>
-                    </label>
-                  ))}
-                </div>
-              </div>
-            </div>
-
-            {/* 3. CUSTOMER PROFILE & EMPLOYMENT DETAILS */}
-            <div className="p-4 sm:p-5 rounded-2xl border border-slate-200 bg-white space-y-3.5">
-              <div>
-                <label className="block text-[11px] font-bold text-slate-700 mb-1.5">Customer Profile:</label>
-                <select
-                  disabled={isFieldLocked("customerProfile")}
-                  value={customerProfile}
-                  onChange={(e) => setCustomerProfile(e.target.value)}
-                  className="w-full sm:max-w-md px-3 py-2 rounded-xl bg-[#F8FAFC] border border-slate-200 text-slate-900 font-medium focus:outline-none focus:ring-2 focus:ring-[#3B8CFF] text-xs cursor-pointer"
-                >
-                  <option value="-None-">-None-</option>
-                  <option value="Self Employed">Self Employed</option>
-                  <option value="Private Service">Private Service</option>
-                  <option value="Govt. Service">Govt. Service</option>
-                  <option value="Retired">Retired</option>
-                  <option value="NRI">NRI</option>
-                  <option value="Housewife">Housewife</option>
-                </select>
-              </div>
-
-              <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-3 pt-2">
-                {/* 1. Company Name */}
-                <div>
-                  <label className="block text-[10px] text-slate-400 mb-1 font-semibold">Company Name</label>
-                  <input
-                    type="text"
-                    disabled={isFieldLocked("companyName")}
-                    value={companyName}
-                    onChange={(e) => setCompanyName(e.target.value)}
-                    placeholder="e.g. Infosys / Self-Practicing"
-                    className="w-full px-3 py-2 rounded-xl bg-[#F8FAFC] border border-slate-200 text-slate-900 text-xs focus:outline-none focus:ring-2 focus:ring-[#3B8CFF]"
-                  />
+              {/* 5. HOUSING STYLE, LIVING STATUS, TIMELINES & BUDGET (4 Box Cards matching PDF) */}
+              <div className="grid grid-cols-1 sm:grid-cols-4 gap-3.5">
+                {/* Current living Status */}
+                <div className="p-3.5 rounded-2xl border border-slate-200 bg-white space-y-1">
+                  <label className="block text-[11px] font-bold text-slate-700">Current living Status:</label>
+                  <div className="space-y-1.5 text-[11px] pt-1">
+                    {["Own", "Rent"].map((s) => (
+                      <label key={s} className="flex items-center gap-1.5 cursor-pointer">
+                        <input
+                          type="radio"
+                          name="livingStatus"
+                          disabled={isFieldLocked("livingStatus")}
+                          checked={livingStatus === s}
+                          onChange={() => setLivingStatus(s as any)}
+                          className="text-[#3B8CFF]"
+                        />
+                        <span>{s}</span>
+                      </label>
+                    ))}
+                  </div>
                 </div>
 
-                {/* 2. Industry Type Dropdown */}
+                {/* Desired Housing Style */}
+                <div className="p-3.5 rounded-2xl border border-slate-200 bg-white space-y-1">
+                  <label className="block text-[11px] font-bold text-slate-700">Desired Housing Style:</label>
+                  <div className="space-y-1.5 text-[11px] pt-1">
+                    {["Plot", "2/3 BHK", "Serviced Apartment"].map((h) => (
+                      <label key={h} className="flex items-center gap-1.5 cursor-pointer">
+                        <input
+                          type="radio"
+                          name="housingStyle"
+                          disabled={isFieldLocked("housingStyle")}
+                          checked={housingStyle === h}
+                          onChange={() => setHousingStyle(h as any)}
+                          className="text-[#3B8CFF]"
+                        />
+                        <span>{h}</span>
+                      </label>
+                    ))}
+                  </div>
+                </div>
+
+                {/* Purchase Timelines */}
+                <div className="p-3.5 rounded-2xl border border-slate-200 bg-white space-y-1">
+                  <label className="block text-[11px] font-bold text-slate-700">Purchase Timelines:</label>
+                  <div className="space-y-1.5 text-[11px] pt-1">
+                    {["With in 1 Month", "1-3 Months", "6-12 Months"].map((t) => (
+                      <label key={t} className="flex items-center gap-1.5 cursor-pointer">
+                        <input
+                          type="radio"
+                          name="timeline"
+                          disabled={isFieldLocked("purchaseTimeline")}
+                          checked={purchaseTimeline === t}
+                          onChange={() => setPurchaseTimeline(t as any)}
+                          className="text-[#3B8CFF]"
+                        />
+                        <span>{t}</span>
+                      </label>
+                    ))}
+                  </div>
+                </div>
+
+                {/* Budget Range */}
+                <div className="p-3.5 rounded-2xl border border-slate-200 bg-white space-y-1">
+                  <label className="block text-[11px] font-bold text-slate-700">Overall Budget Range:</label>
+                  <div className="space-y-1 text-[11px] pt-1">
+                    {["<₹50 Lakhs", "₹50 Lakhs-₹1 Crore", ">₹1 Crore", "Prefer not to disclose"].map((b) => (
+                      <label key={b} className="flex items-center gap-1.5 cursor-pointer">
+                        <input
+                          type="radio"
+                          name="budget"
+                          disabled={isFieldLocked("budgetRange")}
+                          checked={budgetRange === b}
+                          onChange={() => setBudgetRange(b as any)}
+                          className="text-[#3B8CFF]"
+                        />
+                        <span className="truncate">{b}</span>
+                      </label>
+                    ))}
+                  </div>
+                </div>
+              </div>
+
+              {/* 6. CRM PROJECT ASSIGNMENT & AGENT */}
+              <div className="p-4 sm:p-5 rounded-2xl border border-slate-200 bg-[#F0F6FF]/60 grid grid-cols-1 sm:grid-cols-2 gap-3.5">
                 <div>
-                  <label className="block text-[10px] text-slate-400 mb-1 font-semibold">Industry Type</label>
+                  <label className="block text-[11px] font-bold text-slate-700 mb-1">Target Project</label>
                   <select
-                    disabled={isFieldLocked("industryType")}
-                    value={industryType}
-                    onChange={(e) => setIndustryType(e.target.value)}
-                    className="w-full px-3 py-2 rounded-xl bg-[#F8FAFC] border border-slate-200 text-slate-900 text-xs font-medium focus:outline-none focus:ring-2 focus:ring-[#3B8CFF] cursor-pointer truncate"
+                    disabled={isFieldLocked("projectId")}
+                    value={projectId}
+                    onChange={(e) => setProjectId(e.target.value)}
+                    className="w-full px-3 py-2 rounded-xl bg-white border border-slate-200 text-slate-800 font-semibold focus:outline-none"
                   >
-                    {INDUSTRY_TYPES_LIST.map((ind) => (
-                      <option key={ind} value={ind}>
-                        {ind}
+                    {projects.map((p) => (
+                      <option key={p.id} value={p.id}>
+                        {p.name} ({p.location})
                       </option>
                     ))}
                   </select>
                 </div>
 
-                {/* 3. Designation Dropdown (45 options) */}
                 <div>
-                  <label className="block text-[10px] text-slate-400 mb-1 font-semibold">Designation</label>
+                  <label className="block text-[11px] font-bold text-slate-700 mb-1">Assign Sales Executive</label>
                   <select
-                    disabled={isFieldLocked("designation")}
-                    value={designation}
-                    onChange={(e) => setDesignation(e.target.value)}
-                    className="w-full px-3 py-2 rounded-xl bg-[#F8FAFC] border border-slate-200 text-slate-900 text-xs font-medium focus:outline-none focus:ring-2 focus:ring-[#3B8CFF] cursor-pointer truncate"
+                    disabled={isFieldLocked("assignedToId")}
+                    value={assignedToId}
+                    onChange={(e) => setAssignedToId(e.target.value)}
+                    className="w-full px-3 py-2 rounded-xl bg-white border border-slate-200 text-slate-800 focus:outline-none"
                   >
-                    {DESIGNATIONS_LIST.map((des) => (
-                      <option key={des} value={des}>
-                        {des}
+                    <option value="">Auto-Assign / Yudhister Tiwari</option>
+                    {agents.map((a) => (
+                      <option key={a.id} value={a.id}>
+                        {a.name} ({a.role})
                       </option>
                     ))}
                   </select>
                 </div>
-
-                {/* 4. Department */}
-                <div>
-                  <label className="block text-[10px] text-slate-400 mb-1 font-semibold">Department</label>
-                  <input
-                    type="text"
-                    disabled={isFieldLocked("department")}
-                    value={department}
-                    onChange={(e) => setDepartment(e.target.value)}
-                    placeholder="e.g. Engineering / Sales"
-                    className="w-full px-3 py-2 rounded-xl bg-[#F8FAFC] border border-slate-200 text-slate-900 text-xs focus:outline-none focus:ring-2 focus:ring-[#3B8CFF]"
-                  />
-                </div>
-
-                {/* 5. Annual Income Dropdown (Equally sized compact column) */}
-                <div>
-                  <label className="block text-[10px] text-slate-400 mb-1 font-semibold">Annual Income</label>
-                  <select
-                    disabled={isFieldLocked("annualIncome")}
-                    value={annualIncome}
-                    onChange={(e) => setAnnualIncome(e.target.value)}
-                    className="w-full px-3 py-2 rounded-xl bg-[#F8FAFC] border border-slate-200 text-slate-900 font-medium focus:outline-none focus:ring-2 focus:ring-[#3B8CFF] text-xs cursor-pointer truncate"
-                  >
-                    <option value="-None-">-None-</option>
-                    <option value="Upto 10 Lakhs">Upto 10 Lakhs</option>
-                    <option value="10-50 Lakhs">10-50 Lakhs</option>
-                    <option value="More than 50 Lakhs">More than 50 Lakhs</option>
-                    <option value="Prefer not to disclose">Prefer not to disclose</option>
-                  </select>
-                </div>
               </div>
-            </div>
-
-            {/* 4. HOW DID YOU FIRST HEAR ABOUT THIS PROJECT */}
-            <div className="p-4 sm:p-5 rounded-2xl border border-slate-200 bg-[#F8FAFC] space-y-3">
-              <label className="block text-[11px] font-bold text-slate-900">
-                How did you first hear about this Project (Determines automated welcome email draft):
-              </label>
-
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5 text-[11px]">
-                {[
-                  "Newspaper/magazine ad",
-                  "Hoarding/billboard",
-                  "Email/SMS/ Whats app campaign",
-                  "Event/Exhibition",
-                  "Channel Partner",
-                  "Employee Referral",
-                  "Referral from friend/family/ Existing Customer",
-                  "Company website / social media / online search",
-                  "Real estate portal (e.g., Magic Bricks, 99acres)",
-                  "Other",
-                ].map((src) => (
-                  <label key={src} className="flex items-start gap-2 cursor-pointer">
-                    <input
-                      type="radio"
-                      name="leadSource"
-                      disabled={isFieldLocked("sourceOption")}
-                      checked={sourceOption.startsWith(src)}
-                      onChange={() => setSourceOption(src)}
-                      className="mt-0.5 text-[#3B8CFF]"
-                    />
-                    <span>{src}</span>
-                  </label>
-                ))}
-              </div>
-
-              {/* Conditional input fields */}
-              {sourceOption === "Channel Partner" && (
-                <div className="mt-2">
-                  <label className="block text-[10px] text-slate-500 mb-1">Channel Partner Name * (triggers Draft-6 email)</label>
-                  <input
-                    type="text"
-                    disabled={isFieldLocked("channelPartnerName")}
-                    value={channelPartnerName}
-                    onChange={(e) => setChannelPartnerName(e.target.value)}
-                    placeholder="e.g. Horizon Realty Partners"
-                    className="w-full px-3 py-2 rounded-xl bg-white border border-slate-200 text-xs"
-                  />
-                </div>
-              )}
-              {sourceOption === "Employee Referral" && (
-                <div className="mt-2">
-                  <label className="block text-[10px] text-slate-500 mb-1">Employee Referral Emp ID * (triggers Draft-4 email)</label>
-                  <input
-                    type="text"
-                    disabled={isFieldLocked("empId")}
-                    value={empId}
-                    onChange={(e) => setEmpId(e.target.value)}
-                    placeholder="e.g. EMP-9204"
-                    className="w-full px-3 py-2 rounded-xl bg-white border border-slate-200 text-xs"
-                  />
-                </div>
-              )}
-              {sourceOption.includes("Referral from") && (
-                <div className="mt-2">
-                  <label className="block text-[10px] text-slate-500 mb-1">Referral details / Existing Unit / Vendor Name * (triggers Draft-3 email)</label>
-                  <input
-                    type="text"
-                    disabled={isFieldLocked("referralDetails")}
-                    value={referralDetails}
-                    onChange={(e) => setReferralDetails(e.target.value)}
-                    placeholder="Referral from friend/family/ Existing Customer unit no. Name..."
-                    className="w-full px-3 py-2 rounded-xl bg-white border border-slate-200 text-xs"
-                  />
-                </div>
-              )}
-              {sourceOption === "Other" && (
-                <div className="mt-2">
-                  <label className="block text-[10px] text-slate-500 mb-1">Other source details</label>
-                  <input
-                    type="text"
-                    disabled={isFieldLocked("otherSource")}
-                    value={otherSource}
-                    onChange={(e) => setOtherSource(e.target.value)}
-                    placeholder="Other please specify..."
-                    className="w-full px-3 py-2 rounded-xl bg-white border border-slate-200 text-xs"
-                  />
-                </div>
-              )}
-            </div>
-
-            {/* 5. HOUSING STYLE, LIVING STATUS, TIMELINES & BUDGET (4 Box Cards matching PDF) */}
-            <div className="grid grid-cols-1 sm:grid-cols-4 gap-3.5">
-              {/* Current living Status */}
-              <div className="p-3.5 rounded-2xl border border-slate-200 bg-white space-y-1">
-                <label className="block text-[11px] font-bold text-slate-700">Current living Status:</label>
-                <div className="space-y-1.5 text-[11px] pt-1">
-                  {["Own", "Rent"].map((s) => (
-                    <label key={s} className="flex items-center gap-1.5 cursor-pointer">
-                      <input
-                        type="radio"
-                        name="livingStatus"
-                        disabled={isFieldLocked("livingStatus")}
-                        checked={livingStatus === s}
-                        onChange={() => setLivingStatus(s as any)}
-                        className="text-[#3B8CFF]"
-                      />
-                      <span>{s}</span>
-                    </label>
-                  ))}
-                </div>
-              </div>
-
-              {/* Desired Housing Style */}
-              <div className="p-3.5 rounded-2xl border border-slate-200 bg-white space-y-1">
-                <label className="block text-[11px] font-bold text-slate-700">Desired Housing Style:</label>
-                <div className="space-y-1.5 text-[11px] pt-1">
-                  {["Plot", "2/3 BHK", "Serviced Apartment"].map((h) => (
-                    <label key={h} className="flex items-center gap-1.5 cursor-pointer">
-                      <input
-                        type="radio"
-                        name="housingStyle"
-                        disabled={isFieldLocked("housingStyle")}
-                        checked={housingStyle === h}
-                        onChange={() => setHousingStyle(h as any)}
-                        className="text-[#3B8CFF]"
-                      />
-                      <span>{h}</span>
-                    </label>
-                  ))}
-                </div>
-              </div>
-
-              {/* Purchase Timelines */}
-              <div className="p-3.5 rounded-2xl border border-slate-200 bg-white space-y-1">
-                <label className="block text-[11px] font-bold text-slate-700">Purchase Timelines:</label>
-                <div className="space-y-1.5 text-[11px] pt-1">
-                  {["With in 1 Month", "1-3 Months", "6-12 Months"].map((t) => (
-                    <label key={t} className="flex items-center gap-1.5 cursor-pointer">
-                      <input
-                        type="radio"
-                        name="timeline"
-                        disabled={isFieldLocked("purchaseTimeline")}
-                        checked={purchaseTimeline === t}
-                        onChange={() => setPurchaseTimeline(t as any)}
-                        className="text-[#3B8CFF]"
-                      />
-                      <span>{t}</span>
-                    </label>
-                  ))}
-                </div>
-              </div>
-
-              {/* Budget Range */}
-              <div className="p-3.5 rounded-2xl border border-slate-200 bg-white space-y-1">
-                <label className="block text-[11px] font-bold text-slate-700">Overall Budget Range:</label>
-                <div className="space-y-1 text-[11px] pt-1">
-                  {["<₹50 Lakhs", "₹50 Lakhs-₹1 Crore", ">₹1 Crore", "Prefer not to disclose"].map((b) => (
-                    <label key={b} className="flex items-center gap-1.5 cursor-pointer">
-                      <input
-                        type="radio"
-                        name="budget"
-                        disabled={isFieldLocked("budgetRange")}
-                        checked={budgetRange === b}
-                        onChange={() => setBudgetRange(b as any)}
-                        className="text-[#3B8CFF]"
-                      />
-                      <span className="truncate">{b}</span>
-                    </label>
-                  ))}
-                </div>
-              </div>
-            </div>
-
-            {/* 6. CRM PROJECT ASSIGNMENT & AGENT */}
-            <div className="p-4 sm:p-5 rounded-2xl border border-slate-200 bg-[#F0F6FF]/60 grid grid-cols-1 sm:grid-cols-2 gap-3.5">
-              <div>
-                <label className="block text-[11px] font-bold text-slate-700 mb-1">Target Project</label>
-                <select
-                  disabled={isFieldLocked("projectId")}
-                  value={projectId}
-                  onChange={(e) => setProjectId(e.target.value)}
-                  className="w-full px-3 py-2 rounded-xl bg-white border border-slate-200 text-slate-800 font-semibold focus:outline-none"
-                >
-                  {projects.map((p) => (
-                    <option key={p.id} value={p.id}>
-                      {p.name} ({p.location})
-                    </option>
-                  ))}
-                </select>
-              </div>
-
-              <div>
-                <label className="block text-[11px] font-bold text-slate-700 mb-1">Assign Sales Executive</label>
-                <select
-                  disabled={isFieldLocked("assignedToId")}
-                  value={assignedToId}
-                  onChange={(e) => setAssignedToId(e.target.value)}
-                  className="w-full px-3 py-2 rounded-xl bg-white border border-slate-200 text-slate-800 focus:outline-none"
-                >
-                  <option value="">Auto-Assign / Yudhister Tiwari</option>
-                  {agents.map((a) => (
-                    <option key={a.id} value={a.id}>
-                      {a.name} ({a.role})
-                    </option>
-                  ))}
-                </select>
-              </div>
-            </div>
 
             </div>
 
@@ -1973,8 +2119,8 @@ export function UrbanGaonEnquiryModal({
                             ? "Save Missing Details"
                             : "Save & Sync Lead Profile"
                           : formType === "customer"
-                          ? "Register & Save Customer"
-                          : "Submit Customer Enquiry"}
+                            ? "Register & Save Customer"
+                            : "Submit Customer Enquiry"}
                       </span>
                     </>
                   )}

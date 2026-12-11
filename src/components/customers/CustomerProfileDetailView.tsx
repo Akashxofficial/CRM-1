@@ -577,6 +577,13 @@ export function CustomerProfileDetailView({
             detailsStorageKey,
             JSON.stringify({ ...existing, photoUrl: dataUrl })
           );
+          const phoneDigits = String(prev.phone || "").replace(/\D/g, "").slice(-10);
+          if (phoneDigits) {
+            window.localStorage.setItem(
+              `urbangaon_customer_photo_by_phone_${phoneDigits}`,
+              dataUrl
+            );
+          }
         } catch {
           // Ignore storage write errors
         }
@@ -599,6 +606,10 @@ export function CustomerProfileDetailView({
         detailsStorageKey,
         JSON.stringify({ ...existing, photoUrl: "" })
       );
+      const phoneDigits = String(customer.phone || "").replace(/\D/g, "").slice(-10);
+      if (phoneDigits) {
+        window.localStorage.removeItem(`urbangaon_customer_photo_by_phone_${phoneDigits}`);
+      }
     } catch {
       // Ignore storage write errors
     }
@@ -721,6 +732,17 @@ export function CustomerProfileDetailView({
         if (parsed.leadSource !== undefined) setEditLeadSource(parsed.leadSource);
         if (parsed.salesOfficer !== undefined) setEditSalesOfficer(parsed.salesOfficer);
         if (parsed.leadAssignee !== undefined) setEditLeadAssignee(parsed.leadAssignee);
+        if (parsed.photoUrl) return;
+      }
+      // Fallback: sync passport photo saved by phone from UrbanGaon Customer Enquiry Form
+      const phoneDigits = String(customer.phone || "").replace(/\D/g, "").slice(-10);
+      if (phoneDigits) {
+        const byPhone = window.localStorage.getItem(
+          `urbangaon_customer_photo_by_phone_${phoneDigits}`
+        );
+        if (byPhone) {
+          setCustomer((prev) => ({ ...prev, photoUrl: prev.photoUrl || byPhone }));
+        }
       }
     } catch {
       // Ignore storage read errors
@@ -1238,26 +1260,26 @@ export function CustomerProfileDetailView({
           </div>
         </div>
 
-        {/* Compact Responsive Lead Source & Lead Assignee Badges (Green Synced Theme) */}
+        {/* Compact Responsive Lead Source & Lead Assignee Badges (Solid Emerald Theme) */}
         <div className="flex flex-wrap items-center gap-1.5 pl-11 lg:pl-0">
           <span
             title={`Lead Source: ${customer.leadSource || "Direct"}`}
-            className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-emerald-50/85 border border-emerald-200/80 text-[11px] max-w-[180px] sm:max-w-[200px]"
+            className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-emerald-600 text-white shadow-xs shadow-emerald-600/20 text-[11px] max-w-[190px] sm:max-w-[215px]"
           >
-            <Sparkles className="w-3 h-3 text-emerald-600 flex-shrink-0" />
-            <span className="text-emerald-700/80 font-medium flex-shrink-0">Source:</span>
-            <span className="font-bold text-emerald-950 truncate">
+            <Sparkles className="w-3 h-3 text-emerald-100 flex-shrink-0" />
+            <span className="text-emerald-100 font-medium flex-shrink-0">Source:</span>
+            <span className="font-bold text-white truncate">
               {(customer.leadSource || "Direct").split("/")[0].trim()}
             </span>
           </span>
 
           <span
             title={`Lead Assignee: ${customer.leadAssignee || "Unassigned"}`}
-            className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-emerald-50/85 border border-emerald-200/80 text-[11px] max-w-[170px] sm:max-w-[190px]"
+            className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-emerald-600 text-white shadow-xs shadow-emerald-600/20 text-[11px] max-w-[180px] sm:max-w-[205px]"
           >
-            <UserCheck className="w-3 h-3 text-emerald-600 flex-shrink-0" />
-            <span className="text-emerald-700/80 font-medium flex-shrink-0">Assignee:</span>
-            <span className="font-bold text-emerald-950 truncate">
+            <UserCheck className="w-3 h-3 text-emerald-100 flex-shrink-0" />
+            <span className="text-emerald-100 font-medium flex-shrink-0">Assignee:</span>
+            <span className="font-bold text-white truncate">
               {(customer.leadAssignee || "Unassigned").replace(/\s*\([^)]*\)\s*/g, "").trim()}
             </span>
           </span>
