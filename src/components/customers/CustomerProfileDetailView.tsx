@@ -23,8 +23,19 @@ import {
   Download,
   AlertCircle,
   FileCheck,
+  Clock,
+  Calendar,
+  PhoneCall,
+  MessageSquare,
+  Sparkles,
+  UserCheck,
 } from "lucide-react";
 import { formatCurrency, formatDate } from "@/lib/utils";
+import {
+  addLeadActivityAction,
+  addLeadTaskAction,
+  toggleTaskStatusAction,
+} from "@/actions/leads-actions";
 import { RecordPaymentModal } from "@/components/payments/RecordPaymentModal";
 import { PrintableDemandLetter } from "@/components/payments/PrintableDemandLetter";
 import { PrintableReceipt } from "@/components/payments/PrintableReceipt";
@@ -50,6 +61,31 @@ interface ChecklistItem {
   date?: string;
 }
 
+interface ActivityLogItem {
+  id: string;
+  type: string;
+  title: string;
+  notes?: string | null;
+  createdAt: string | Date;
+  performedBy?: { name?: string | null } | null;
+}
+
+interface FollowUpTaskItem {
+  id: string;
+  title: string;
+  description?: string | null;
+  dueDate: string | Date;
+  status: string;
+  priority?: string;
+}
+
+interface CoOwnerEntry {
+  id: string;
+  coOwnerName: string;
+  secondaryContact: string;
+  nomineeName: string;
+}
+
 interface Props {
   customer?: any;
   onBack?: () => void;
@@ -67,11 +103,26 @@ export function CustomerProfileDetailView({
     name: initialCustomer?.name || "Pratik Gowardhane",
     phone: initialCustomer?.phone || "7045901129",
     email: initialCustomer?.email || "pratik291190@gmail.com",
+    coOwnerName: initialCustomer?.coOwnerName || "",
+    secondaryContact: initialCustomer?.secondaryContact || initialCustomer?.secondaryPhone || "",
+    nomineeName: initialCustomer?.nomineeName || "",
+    leadSource: initialCustomer?.source || "Direct",
+    salesOfficer: initialCustomer?.salesOfficer || initialCustomer?.assignedTo?.name || "",
+    leadAssignee: initialCustomer?.leadAssignee || initialCustomer?.assignedTo?.name || "",
     project: initialCustomer?.project?.name || "Vastu CRM",
     unit: initialCustomer?.interestedUnit?.unitNumber || "Plot 7",
     category: initialCustomer?.interestedType || "Plot",
     agreedPrice: initialCustomer?.budgetMax || 5000000,
     billingEmail: initialCustomer?.email || "pratik291190@gmail.com",
+    correspondenceAddress: (() => {
+      if (initialCustomer?.correspondenceAddress) return initialCustomer.correspondenceAddress;
+      const act = (initialCustomer?.activities || []).find(
+        (a: any) => typeof a?.notes === "string" && a.notes.includes("- Correspondence:")
+      );
+      const m = act?.notes?.match(/- Correspondence:\s*(.*)/);
+      return m?.[1]?.trim() || "";
+    })(),
+    permanentAddress: initialCustomer?.permanentAddress || "",
   });
 
   // Edit Modals
@@ -79,12 +130,47 @@ export function CustomerProfileDetailView({
   const [isEditingBilling, setIsEditingBilling] = useState(false);
   const [isAddingMilestone, setIsAddingMilestone] = useState(false);
   const [isCostSheetModalOpen, setIsCostSheetModalOpen] = useState(false);
+  const [isCoOwnerModalOpen, setIsCoOwnerModalOpen] = useState(false);
+  const [editingCoOwnerId, setEditingCoOwnerId] = useState<string | null>(null);
+  const [coOwnerEntries, setCoOwnerEntries] = useState<CoOwnerEntry[]>(() => {
+    const hasInitial =
+      initialCustomer?.coOwnerName ||
+      initialCustomer?.secondaryContact ||
+      initialCustomer?.secondaryPhone ||
+      initialCustomer?.nomineeName;
+    return hasInitial
+      ? [
+          {
+            id: "co-1",
+            coOwnerName: initialCustomer?.coOwnerName || "",
+            secondaryContact:
+              initialCustomer?.secondaryContact || initialCustomer?.secondaryPhone || "",
+            nomineeName: initialCustomer?.nomineeName || "",
+          },
+        ]
+      : [];
+  });
+  const [modalCoOwnerName, setModalCoOwnerName] = useState("");
+  const [modalSecondaryContact, setModalSecondaryContact] = useState("");
+  const [modalNomineeName, setModalNomineeName] = useState("");
 
   // Form states for edits
   const [editName, setEditName] = useState(customer.name);
   const [editPhone, setEditPhone] = useState(customer.phone);
   const [editEmail, setEditEmail] = useState(customer.email);
+  const [editCoOwnerName, setEditCoOwnerName] = useState(customer.coOwnerName);
+  const [editSecondaryContact, setEditSecondaryContact] = useState(customer.secondaryContact);
+  const [editNomineeName, setEditNomineeName] = useState(customer.nomineeName);
+  const [editLeadSource, setEditLeadSource] = useState(customer.leadSource);
+  const [editSalesOfficer, setEditSalesOfficer] = useState(customer.salesOfficer);
+  const [editLeadAssignee, setEditLeadAssignee] = useState(customer.leadAssignee);
   const [editBillingEmail, setEditBillingEmail] = useState(customer.billingEmail);
+  const [editCorrespondenceAddress, setEditCorrespondenceAddress] = useState(
+    customer.correspondenceAddress
+  );
+  const [editPermanentAddress, setEditPermanentAddress] = useState(
+    customer.permanentAddress
+  );
 
   // Payment Plan Milestones (UrbanGaon Axio Construction Linked Plan)
   const [milestones, setMilestones] = useState<MilestoneItem[]>([
@@ -344,7 +430,395 @@ export function CustomerProfileDetailView({
   const [storageHydrated, setStorageHydrated] = useState(false);
   const [toastMsg, setToastMsg] = useState("");
 
+  // Synced Activity Log & Next Follow-Up State
+  const [activities, setActivities] = useState<ActivityLogItem[]>(() =>
+    Array.isArray(initialCustomer?.activities) ? initialCustomer.activities : []
+  );
+  const [followUpTasks, setFollowUpTasks] = useState<FollowUpTaskItem[]>(() =>
+    Array.isArray(initialCustomer?.tasks) ? initialCustomer.tasks : []
+  );
+  const [activityType, setActivityType] = useState<
+    "CALL" | "WHATSAPP" | "EMAIL" | "MEETING" | "SITE_VISIT" | "NOTE"
+  >("CALL");
+  const [callOutcome, setCallOutcome] = useState<string>("Connected");
+  const [activityNote, setActivityNote] = useState("");
+  const [activityFollowUpDate, setActivityFollowUpDate] = useState("");
+  const [isLoggingActivity, setIsLoggingActivity] = useState(false);
+  const [isEditingFollowUp, setIsEditingFollowUp] = useState(false);
+  const [quickFollowUpInput, setQuickFollowUpInput] = useState("");
+  const [isSavingFollowUp, setIsSavingFollowUp] = useState(false);
+  const [timelineTab, setTimelineTab] = useState<"ALL" | "CALLS" | "FOLLOWUPS">("ALL");
+
   const storageKey = `urbangaon_payment_plan_v2_${customer.id}`;
+  const activityStorageKey = `urbangaon_customer_activity_v1_${customer.id}`;
+  const detailsStorageKey = `urbangaon_customer_details_v1_${customer.id}`;
+  const coOwnersStorageKey = `urbangaon_customer_coowners_v1_${customer.id}`;
+  const billingStorageKey = `urbangaon_customer_billing_v1_${customer.id}`;
+
+  useEffect(() => {
+    try {
+      const savedBilling = window.localStorage.getItem(billingStorageKey);
+      if (savedBilling) {
+        const parsed = JSON.parse(savedBilling);
+        setCustomer((prev) => ({
+          ...prev,
+          billingEmail: parsed.billingEmail ?? prev.billingEmail,
+          correspondenceAddress: parsed.correspondenceAddress ?? prev.correspondenceAddress,
+          permanentAddress: parsed.permanentAddress ?? prev.permanentAddress,
+        }));
+        if (parsed.billingEmail !== undefined) setEditBillingEmail(parsed.billingEmail);
+        if (parsed.correspondenceAddress !== undefined) {
+          setEditCorrespondenceAddress(parsed.correspondenceAddress);
+        }
+        if (parsed.permanentAddress !== undefined) {
+          setEditPermanentAddress(parsed.permanentAddress);
+        }
+      }
+    } catch {
+      // Ignore storage read errors
+    }
+  }, [billingStorageKey]);
+
+  useEffect(() => {
+    try {
+      const savedCoOwners = window.localStorage.getItem(coOwnersStorageKey);
+      if (savedCoOwners) {
+        const parsed = JSON.parse(savedCoOwners);
+        if (Array.isArray(parsed)) {
+          setCoOwnerEntries(parsed);
+          return;
+        }
+      }
+      // Migrate any previously saved co-owner/secondary/nominee from details cache
+      const savedDetails = window.localStorage.getItem(detailsStorageKey);
+      if (savedDetails) {
+        const parsedDetails = JSON.parse(savedDetails);
+        if (
+          parsedDetails.coOwnerName ||
+          parsedDetails.secondaryContact ||
+          parsedDetails.nomineeName
+        ) {
+          setCoOwnerEntries([
+            {
+              id: "co-migrated-1",
+              coOwnerName: parsedDetails.coOwnerName || "",
+              secondaryContact: parsedDetails.secondaryContact || "",
+              nomineeName: parsedDetails.nomineeName || "",
+            },
+          ]);
+        }
+      }
+    } catch {
+      // Ignore storage read errors
+    }
+  }, [coOwnersStorageKey, detailsStorageKey]);
+
+  const persistCoOwners = (nextEntries: CoOwnerEntry[]) => {
+    setCoOwnerEntries(nextEntries);
+    try {
+      window.localStorage.setItem(coOwnersStorageKey, JSON.stringify(nextEntries));
+    } catch {
+      // Ignore storage write errors
+    }
+  };
+
+  const handleOpenAddCoOwner = () => {
+    setEditingCoOwnerId(null);
+    setModalCoOwnerName("");
+    setModalSecondaryContact("");
+    setModalNomineeName("");
+    setIsCoOwnerModalOpen(true);
+  };
+
+  const handleOpenEditCoOwner = (entry: CoOwnerEntry) => {
+    setEditingCoOwnerId(entry.id);
+    setModalCoOwnerName(entry.coOwnerName);
+    setModalSecondaryContact(entry.secondaryContact);
+    setModalNomineeName(entry.nomineeName);
+    setIsCoOwnerModalOpen(true);
+  };
+
+  const handleSaveCoOwnerEntry = (e: React.FormEvent) => {
+    e.preventDefault();
+    const coOwnerName = modalCoOwnerName.trim();
+    const secondaryContact = modalSecondaryContact.trim();
+    const nomineeName = modalNomineeName.trim();
+    if (!coOwnerName && !secondaryContact && !nomineeName) return;
+
+    if (editingCoOwnerId) {
+      const next = coOwnerEntries.map((item) =>
+        item.id === editingCoOwnerId
+          ? { ...item, coOwnerName, secondaryContact, nomineeName }
+          : item
+      );
+      persistCoOwners(next);
+      showToast("Co-Owner / Nominee details updated!");
+    } else {
+      const next = [
+        ...coOwnerEntries,
+        {
+          id: `co-${Date.now()}`,
+          coOwnerName,
+          secondaryContact,
+          nomineeName,
+        },
+      ];
+      persistCoOwners(next);
+      showToast("Co-Owner, Secondary & Nominee added!");
+    }
+
+    setIsCoOwnerModalOpen(false);
+    setEditingCoOwnerId(null);
+  };
+
+  const handleDeleteCoOwnerEntry = (id: string) => {
+    const next = coOwnerEntries.filter((item) => item.id !== id);
+    persistCoOwners(next);
+    showToast("Co-Owner / Nominee entry removed.");
+  };
+
+  useEffect(() => {
+    try {
+      const savedDetails = window.localStorage.getItem(detailsStorageKey);
+      if (savedDetails) {
+        const parsed = JSON.parse(savedDetails);
+        setCustomer((prev) => ({
+          ...prev,
+          name: parsed.name ?? prev.name,
+          phone: parsed.phone ?? prev.phone,
+          email: parsed.email ?? prev.email,
+          coOwnerName: parsed.coOwnerName ?? prev.coOwnerName,
+          secondaryContact: parsed.secondaryContact ?? prev.secondaryContact,
+          nomineeName: parsed.nomineeName ?? prev.nomineeName,
+          leadSource: parsed.leadSource ?? prev.leadSource,
+          salesOfficer: parsed.salesOfficer ?? prev.salesOfficer,
+          leadAssignee: parsed.leadAssignee ?? prev.leadAssignee,
+        }));
+        if (parsed.name !== undefined) setEditName(parsed.name);
+        if (parsed.phone !== undefined) setEditPhone(parsed.phone);
+        if (parsed.email !== undefined) setEditEmail(parsed.email);
+        if (parsed.coOwnerName !== undefined) setEditCoOwnerName(parsed.coOwnerName);
+        if (parsed.secondaryContact !== undefined) setEditSecondaryContact(parsed.secondaryContact);
+        if (parsed.nomineeName !== undefined) setEditNomineeName(parsed.nomineeName);
+        if (parsed.leadSource !== undefined) setEditLeadSource(parsed.leadSource);
+        if (parsed.salesOfficer !== undefined) setEditSalesOfficer(parsed.salesOfficer);
+        if (parsed.leadAssignee !== undefined) setEditLeadAssignee(parsed.leadAssignee);
+      }
+    } catch {
+      // Ignore storage read errors
+    }
+  }, [detailsStorageKey]);
+
+  useEffect(() => {
+    try {
+      const saved = window.localStorage.getItem(activityStorageKey);
+      if (saved) {
+        const parsed = JSON.parse(saved);
+        if (Array.isArray(parsed.activities) && parsed.activities.length > 0 && activities.length === 0) {
+          setActivities(parsed.activities);
+        }
+        if (Array.isArray(parsed.tasks) && parsed.tasks.length > 0 && followUpTasks.length === 0) {
+          setFollowUpTasks(parsed.tasks);
+        }
+      }
+    } catch {
+      // Ignore storage read errors
+    }
+  }, [activityStorageKey]);
+
+  const syncCustomerActivityState = (
+    nextActivities: ActivityLogItem[],
+    nextTasks: FollowUpTaskItem[]
+  ) => {
+    setActivities(nextActivities);
+    setFollowUpTasks(nextTasks);
+    try {
+      window.localStorage.setItem(
+        activityStorageKey,
+        JSON.stringify({ activities: nextActivities, tasks: nextTasks })
+      );
+    } catch {
+      // Ignore storage write errors
+    }
+    if (onCustomerUpdate && initialCustomer) {
+      onCustomerUpdate({
+        ...initialCustomer,
+        activities: nextActivities,
+        tasks: nextTasks,
+      });
+    }
+  };
+
+  const lastContactedActivity = activities[0] || null;
+  const pendingFollowUps = [...followUpTasks]
+    .filter((t) => t.status !== "COMPLETED")
+    .sort((a, b) => new Date(a.dueDate).getTime() - new Date(b.dueDate).getTime());
+  const nextFollowUpTask = pendingFollowUps[0] || null;
+
+  const formatDateTimeShort = (val?: string | Date | null) => {
+    if (!val) return "";
+    const d = new Date(val);
+    if (Number.isNaN(d.getTime())) return String(val);
+    return d.toLocaleString("en-IN", {
+      day: "2-digit",
+      month: "short",
+      year: "numeric",
+      hour: "2-digit",
+      minute: "2-digit",
+    });
+  };
+
+  const toLocalDateTimeInput = (daysAhead: number, hoursOffset?: number) => {
+    const d = new Date();
+    if (typeof hoursOffset === "number") {
+      d.setHours(d.getHours() + hoursOffset, 0, 0, 0);
+    } else {
+      d.setDate(d.getDate() + daysAhead);
+      d.setHours(11, 0, 0, 0);
+    }
+    const pad = (n: number) => String(n).padStart(2, "0");
+    return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}T${pad(
+      d.getHours()
+    )}:${pad(d.getMinutes())}`;
+  };
+
+  const getFollowUpBadge = (dueDate: string | Date) => {
+    const due = new Date(dueDate);
+    const now = new Date();
+    if (due.getTime() < now.getTime()) {
+      return {
+        label: "Overdue",
+        className: "bg-rose-50 text-rose-600 border-rose-200",
+      };
+    }
+    if (due.toDateString() === now.toDateString()) {
+      return {
+        label: "Due Today",
+        className: "bg-amber-50 text-amber-700 border-amber-200",
+      };
+    }
+    return {
+      label: "Scheduled",
+      className: "bg-emerald-50 text-emerald-700 border-emerald-200",
+    };
+  };
+
+  const handleQuickLogActivity = async (e: React.FormEvent) => {
+    e.preventDefault();
+    const trimmed = activityNote.trim();
+    if (!trimmed) return;
+
+    const titleMap: Record<string, string> = {
+      CALL: `Call Logged · ${callOutcome}`,
+      WHATSAPP: "WhatsApp Follow-Up",
+      EMAIL: "Email Logged",
+      MEETING: "Customer Meeting",
+      SITE_VISIT: "Site Visit Update",
+      NOTE: "Customer Note",
+    };
+
+    setIsLoggingActivity(true);
+    try {
+      const res = await addLeadActivityAction({
+        leadId: customer.id,
+        phone: customer.phone,
+        type: activityType,
+        title: titleMap[activityType] || "Activity Logged",
+        notes: trimmed,
+      });
+
+      const createdActivity: ActivityLogItem = {
+        id: res.activity?.id || `act-${Date.now()}`,
+        type: res.activity?.type || activityType,
+        title: res.activity?.title || titleMap[activityType],
+        notes: res.activity?.notes || trimmed,
+        createdAt: res.activity?.createdAt || new Date().toISOString(),
+        performedBy: (res.activity as any)?.performedBy || { name: "You" },
+      };
+
+      const nextActivities = [createdActivity, ...activities];
+      let nextTasks = followUpTasks;
+
+      if (activityFollowUpDate) {
+        const taskRes = await addLeadTaskAction({
+          leadId: customer.id,
+          phone: customer.phone,
+          title: `Follow-up (${activityType}): ${customer.name}`,
+          description: trimmed,
+          dueDate: activityFollowUpDate,
+          priority: "HIGH",
+        });
+
+        const createdTask: FollowUpTaskItem = {
+          id: taskRes.task?.id || `task-${Date.now()}`,
+          title: taskRes.task?.title || `Follow-up: ${customer.name}`,
+          description: taskRes.task?.description || trimmed,
+          dueDate: taskRes.task?.dueDate || activityFollowUpDate,
+          status: "PENDING",
+          priority: "HIGH",
+        };
+        nextTasks = [createdTask, ...followUpTasks];
+      }
+
+      syncCustomerActivityState(nextActivities, nextTasks);
+      setActivityNote("");
+      setActivityFollowUpDate("");
+      showToast(
+        activityFollowUpDate
+          ? "Activity logged & next follow-up synced to CRM!"
+          : "Activity logged & synced to CRM!"
+      );
+    } finally {
+      setIsLoggingActivity(false);
+    }
+  };
+
+  const handleSaveQuickFollowUp = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!quickFollowUpInput) return;
+
+    setIsSavingFollowUp(true);
+    try {
+      const taskRes = await addLeadTaskAction({
+        leadId: customer.id,
+        phone: customer.phone,
+        title: `Follow-up with ${customer.name}`,
+        description: `Scheduled from Customer Profile (${customer.project} • ${customer.unit})`,
+        dueDate: quickFollowUpInput,
+        priority: "HIGH",
+      });
+
+      const createdTask: FollowUpTaskItem = {
+        id: taskRes.task?.id || `task-${Date.now()}`,
+        title: taskRes.task?.title || `Follow-up with ${customer.name}`,
+        description: taskRes.task?.description,
+        dueDate: taskRes.task?.dueDate || quickFollowUpInput,
+        status: "PENDING",
+        priority: "HIGH",
+      };
+
+      syncCustomerActivityState(activities, [createdTask, ...followUpTasks]);
+      setIsEditingFollowUp(false);
+      setQuickFollowUpInput("");
+      showToast("Next follow-up date synced to CRM & Today view!");
+    } finally {
+      setIsSavingFollowUp(false);
+    }
+  };
+
+  const handleCompleteFollowUp = async (taskId: string) => {
+    const nextTasks = followUpTasks.map((t) =>
+      t.id === taskId ? { ...t, status: "COMPLETED" } : t
+    );
+    syncCustomerActivityState(activities, nextTasks);
+    await toggleTaskStatusAction(taskId, "COMPLETED");
+    showToast("Follow-up marked as completed!");
+  };
+
+  const filteredTimelineActivities =
+    timelineTab === "CALLS"
+      ? activities.filter((a) => a.type === "CALL" || a.type === "WHATSAPP")
+      : activities;
 
   useEffect(() => {
     try {
@@ -413,24 +887,58 @@ export function CustomerProfileDetailView({
 
   const handleSaveCustomerDetails = (e: React.FormEvent) => {
     e.preventDefault();
+    const updatedDetails = {
+      name: editName.trim(),
+      phone: editPhone.trim(),
+      email: editEmail.trim(),
+      coOwnerName: editCoOwnerName.trim(),
+      secondaryContact: editSecondaryContact.trim(),
+      nomineeName: editNomineeName.trim(),
+      leadSource: editLeadSource.trim() || "Direct",
+      salesOfficer: editSalesOfficer.trim(),
+      leadAssignee: editLeadAssignee.trim(),
+    };
     setCustomer((prev) => ({
       ...prev,
-      name: editName,
-      phone: editPhone,
-      email: editEmail,
+      ...updatedDetails,
     }));
+    try {
+      window.localStorage.setItem(detailsStorageKey, JSON.stringify(updatedDetails));
+    } catch {
+      // Ignore storage write errors
+    }
+    if (onCustomerUpdate && initialCustomer) {
+      onCustomerUpdate({
+        ...initialCustomer,
+        ...updatedDetails,
+        source: updatedDetails.leadSource,
+        assignedTo: updatedDetails.salesOfficer
+          ? { ...(initialCustomer.assignedTo || {}), name: updatedDetails.salesOfficer }
+          : initialCustomer.assignedTo,
+      });
+    }
     setIsEditingCustomer(false);
     showToast("Customer details updated successfully!");
   };
 
   const handleSaveBillingDetails = (e: React.FormEvent) => {
     e.preventDefault();
+    const updatedBilling = {
+      billingEmail: editBillingEmail.trim(),
+      correspondenceAddress: editCorrespondenceAddress.trim(),
+      permanentAddress: editPermanentAddress.trim(),
+    };
     setCustomer((prev) => ({
       ...prev,
-      billingEmail: editBillingEmail,
+      ...updatedBilling,
     }));
+    try {
+      window.localStorage.setItem(billingStorageKey, JSON.stringify(updatedBilling));
+    } catch {
+      // Ignore storage write errors
+    }
     setIsEditingBilling(false);
-    showToast("Billing email recipient updated!");
+    showToast("Billing recipients & addresses updated!");
   };
 
   const handlePaySubmit = (amountPaid: number, mode?: string, ref?: string) => {
@@ -591,22 +1099,49 @@ export function CustomerProfileDetailView({
         </div>
       )}
 
-      {/* Top Header: Back Button & Customer Name */}
-      <div className="flex items-center gap-3">
-        <button
-          onClick={onBack}
-          className="w-8 h-8 rounded-lg bg-white border border-slate-200 hover:bg-slate-50 flex items-center justify-center text-slate-500 hover:text-slate-900 transition shadow-2xs cursor-pointer flex-shrink-0"
-          aria-label="Go Back"
-        >
-          <ChevronLeft className="w-4 h-4" />
-        </button>
-        <div className="min-w-0">
-          <h1 className="text-lg sm:text-xl font-bold text-slate-900 tracking-tight leading-none font-heading truncate">
-            {customer.name}
-          </h1>
-          <p className="text-xs text-slate-500 mt-1 truncate">
-            {customer.project} • {customer.unit}
-          </p>
+      {/* Top Header: Back Button, Customer Name & Compact Meta Pills */}
+      <div className="flex flex-col lg:flex-row lg:items-center lg:justify-between gap-3">
+        <div className="flex items-center gap-3 min-w-0">
+          <button
+            onClick={onBack}
+            className="w-8 h-8 rounded-lg bg-white border border-slate-200 hover:bg-slate-50 flex items-center justify-center text-slate-500 hover:text-slate-900 transition shadow-2xs cursor-pointer flex-shrink-0"
+            aria-label="Go Back"
+          >
+            <ChevronLeft className="w-4 h-4" />
+          </button>
+          <div className="min-w-0">
+            <h1 className="text-lg sm:text-xl font-bold text-slate-900 tracking-tight leading-none font-heading truncate">
+              {customer.name}
+            </h1>
+            <p className="text-xs text-slate-500 mt-1 truncate">
+              {customer.project} • {customer.unit}
+            </p>
+          </div>
+        </div>
+
+        {/* Compact Responsive Lead Source & Lead Assignee Badges */}
+        <div className="flex flex-wrap items-center gap-1.5 pl-11 lg:pl-0">
+          <span
+            title={`Lead Source: ${customer.leadSource || "Direct"}`}
+            className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-blue-50/80 border border-blue-200/70 text-[11px] max-w-[180px] sm:max-w-[200px]"
+          >
+            <Sparkles className="w-3 h-3 text-[#3B8CFF] flex-shrink-0" />
+            <span className="text-slate-500 font-medium flex-shrink-0">Source:</span>
+            <span className="font-bold text-slate-800 truncate">
+              {(customer.leadSource || "Direct").split("/")[0].trim()}
+            </span>
+          </span>
+
+          <span
+            title={`Lead Assignee: ${customer.leadAssignee || "Unassigned"}`}
+            className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-purple-50/70 border border-purple-200/70 text-[11px] max-w-[170px] sm:max-w-[190px]"
+          >
+            <UserCheck className="w-3 h-3 text-purple-600 flex-shrink-0" />
+            <span className="text-slate-500 font-medium flex-shrink-0">Assignee:</span>
+            <span className="font-bold text-slate-800 truncate">
+              {(customer.leadAssignee || "Unassigned").replace(/\s*\([^)]*\)\s*/g, "").trim()}
+            </span>
+          </span>
         </div>
       </div>
 
@@ -616,15 +1151,27 @@ export function CustomerProfileDetailView({
         <div className="lg:col-span-8 space-y-5">
           {/* 1. Customer Details Card */}
           <div className="p-5 rounded-2xl bg-white border border-slate-200/90 shadow-2xs">
-            <div className="flex items-center justify-between mb-4">
+            <div className="flex flex-wrap items-center justify-between gap-2 mb-4">
               <h2 className="text-sm font-bold text-slate-900 font-heading">Customer Details</h2>
-              <button
-                onClick={() => setIsEditingCustomer(true)}
-                className="text-xs font-semibold text-[#3B8CFF] hover:text-[#2570E8] flex items-center gap-1 transition cursor-pointer"
-              >
-                <Edit2 className="w-3.5 h-3.5" />
-                <span>Edit</span>
-              </button>
+              <div className="flex items-center gap-3">
+                <button
+                  type="button"
+                  onClick={handleOpenAddCoOwner}
+                  className="px-2.5 py-1 text-xs font-semibold text-emerald-700 bg-emerald-50 hover:bg-emerald-100 border border-emerald-200/80 rounded-lg flex items-center gap-1 transition cursor-pointer"
+                  title="Add Co-Owner, Secondary Contact & Nominee"
+                >
+                  <Plus className="w-3.5 h-3.5" />
+                  <span>Co-Owner / Nominee</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setIsEditingCustomer(true)}
+                  className="text-xs font-semibold text-[#3B8CFF] hover:text-[#2570E8] flex items-center gap-1 transition cursor-pointer"
+                >
+                  <Edit2 className="w-3.5 h-3.5" />
+                  <span>Edit</span>
+                </button>
+              </div>
             </div>
 
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
@@ -638,9 +1185,465 @@ export function CustomerProfileDetailView({
               </div>
               <div className="sm:col-span-2">
                 <span className="text-xs text-slate-400 block mb-0.5">Email</span>
-                <span className="text-xs font-bold text-slate-900 block">{customer.email}</span>
+                <span className="text-xs font-bold text-slate-900 block break-all">{customer.email}</span>
               </div>
             </div>
+          </div>
+
+          {/* 1A. Co-Owner, Secondary Contact & Nominee Module (Added via + button) */}
+          {coOwnerEntries.length > 0 && (
+            <div className="p-5 rounded-2xl bg-white border border-slate-200/90 shadow-2xs space-y-3.5">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <div className="flex items-center gap-2">
+                  <UserCheck className="w-4 h-4 text-emerald-600" />
+                  <h2 className="text-sm font-bold text-slate-900 font-heading">
+                    Co-Owner, Secondary &amp; Nominee ({coOwnerEntries.length})
+                  </h2>
+                </div>
+                <button
+                  type="button"
+                  onClick={handleOpenAddCoOwner}
+                  className="text-xs font-semibold text-emerald-700 hover:text-emerald-800 flex items-center gap-1 transition cursor-pointer"
+                >
+                  <Plus className="w-3.5 h-3.5" />
+                  <span>Add More</span>
+                </button>
+              </div>
+
+              <div className="space-y-3">
+                {coOwnerEntries.map((entry, idx) => (
+                  <div
+                    key={entry.id}
+                    className="p-3.5 rounded-xl bg-slate-50/90 border border-slate-200/70 space-y-2.5"
+                  >
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="text-[10px] font-bold uppercase tracking-wider text-slate-400">
+                        Entry #{idx + 1}
+                      </span>
+                      <div className="flex items-center gap-2">
+                        <button
+                          type="button"
+                          onClick={() => handleOpenEditCoOwner(entry)}
+                          className="text-[11px] font-semibold text-[#3B8CFF] hover:text-[#2570E8] flex items-center gap-1 cursor-pointer"
+                        >
+                          <Edit2 className="w-3 h-3" />
+                          <span>Edit</span>
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => handleDeleteCoOwnerEntry(entry.id)}
+                          className="text-[11px] font-semibold text-slate-400 hover:text-rose-600 flex items-center gap-1 cursor-pointer"
+                          title="Remove entry"
+                        >
+                          <Trash2 className="w-3 h-3" />
+                        </button>
+                      </div>
+                    </div>
+
+                    <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+                      <div>
+                        <span className="text-[11px] text-slate-400 block mb-0.5">Co-Owner Name</span>
+                        <span
+                          className={`text-xs block ${
+                            entry.coOwnerName
+                              ? "font-bold text-slate-900"
+                              : "font-medium text-slate-400"
+                          }`}
+                        >
+                          {entry.coOwnerName || "Not added"}
+                        </span>
+                      </div>
+                      <div>
+                        <span className="text-[11px] text-slate-400 block mb-0.5">Secondary Contact</span>
+                        <span
+                          className={`text-xs block ${
+                            entry.secondaryContact
+                              ? "font-bold text-slate-900"
+                              : "font-medium text-slate-400"
+                          }`}
+                        >
+                          {entry.secondaryContact || "Not added"}
+                        </span>
+                      </div>
+                      <div>
+                        <span className="text-[11px] text-slate-400 block mb-0.5">Nominee Name</span>
+                        <span
+                          className={`text-xs block ${
+                            entry.nomineeName
+                              ? "font-bold text-slate-900"
+                              : "font-medium text-slate-400"
+                          }`}
+                        >
+                          {entry.nomineeName || "Not added"}
+                        </span>
+                      </div>
+                    </div>
+                  </div>
+                ))}
+              </div>
+            </div>
+          )}
+
+          {/* 1B. Last Contacted, Next Follow-Up & Quick Call / Activity Log */}
+          <div className="p-5 rounded-2xl bg-white border border-slate-200/90 shadow-2xs space-y-4">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div className="flex items-center gap-2">
+                <Clock className="w-4 h-4 text-[#3B8CFF]" />
+                <h2 className="text-sm font-bold text-slate-900 font-heading">
+                  Last Contacted &amp; Next Follow-Up
+                </h2>
+              </div>
+              <div className="flex items-center gap-1.5">
+                <a
+                  href={`tel:${customer.phone}`}
+                  className="px-2.5 py-1 text-[11px] font-semibold rounded-lg bg-emerald-50 hover:bg-emerald-100 text-emerald-700 border border-emerald-200/80 inline-flex items-center gap-1 transition"
+                >
+                  <PhoneCall className="w-3 h-3" />
+                  <span>Call Now</span>
+                </a>
+                <a
+                  href={`https://wa.me/${String(customer.phone).replace(/\D/g, "")}`}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="px-2.5 py-1 text-[11px] font-semibold rounded-lg bg-slate-50 hover:bg-slate-100 text-slate-700 border border-slate-200 inline-flex items-center gap-1 transition"
+                >
+                  <MessageSquare className="w-3 h-3 text-emerald-600" />
+                  <span>WhatsApp</span>
+                </a>
+              </div>
+            </div>
+
+            {/* Last Contacted & Next Follow-Up Summary Strip */}
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+              {/* Last Contacted */}
+              <div className="p-3.5 rounded-xl bg-slate-50 border border-slate-200/70">
+                <span className="text-[10px] font-bold uppercase tracking-wider text-slate-400 block">
+                  Last Contacted
+                </span>
+                {lastContactedActivity ? (
+                  <div className="mt-1 space-y-1">
+                    <div className="flex items-center gap-1.5 flex-wrap">
+                      <span className="text-xs font-bold text-slate-900">
+                        {formatDateTimeShort(lastContactedActivity.createdAt)}
+                      </span>
+                      <span className="text-[10px] font-bold px-1.5 py-0.5 rounded bg-blue-50 text-[#3B8CFF] border border-blue-200/70">
+                        {lastContactedActivity.type}
+                      </span>
+                    </div>
+                    <p className="text-[11px] text-slate-600 font-medium truncate">
+                      {lastContactedActivity.title}
+                    </p>
+                    {lastContactedActivity.notes && (
+                      <p className="text-[11px] text-slate-500 truncate">
+                        {lastContactedActivity.notes}
+                      </p>
+                    )}
+                  </div>
+                ) : (
+                  <p className="text-xs font-semibold text-slate-400 mt-1.5">
+                    Not contacted yet
+                  </p>
+                )}
+              </div>
+
+              {/* Next Follow-Up Date */}
+              <div className="p-3.5 rounded-xl bg-slate-50 border border-slate-200/70">
+                <div className="flex items-center justify-between gap-2">
+                  <span className="text-[10px] font-bold uppercase tracking-wider text-slate-400">
+                    Next Follow-Up Date
+                  </span>
+                  <div className="flex items-center gap-2">
+                    {nextFollowUpTask && !isEditingFollowUp && (
+                      <button
+                        type="button"
+                        onClick={() => handleCompleteFollowUp(nextFollowUpTask.id)}
+                        className="text-[11px] font-semibold text-emerald-600 hover:text-emerald-700 cursor-pointer"
+                        title="Mark current follow-up completed"
+                      >
+                        ✓ Done
+                      </button>
+                    )}
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setIsEditingFollowUp((v) => !v);
+                        if (!quickFollowUpInput) {
+                          setQuickFollowUpInput(toLocalDateTimeInput(1));
+                        }
+                      }}
+                      className="text-[11px] font-semibold text-[#3B8CFF] hover:text-[#2570E8] cursor-pointer"
+                    >
+                      {isEditingFollowUp ? "Cancel" : nextFollowUpTask ? "Reschedule" : "+ Set Date"}
+                    </button>
+                  </div>
+                </div>
+
+                {isEditingFollowUp ? (
+                  <form onSubmit={handleSaveQuickFollowUp} className="mt-2 space-y-2">
+                    <input
+                      type="datetime-local"
+                      value={quickFollowUpInput}
+                      onChange={(e) => setQuickFollowUpInput(e.target.value)}
+                      className="w-full px-2.5 py-1.5 text-xs rounded-lg border border-slate-200 bg-white text-slate-800 focus:outline-none focus:ring-2 focus:ring-[#3B8CFF]/20"
+                      required
+                    />
+                    <div className="flex items-center justify-between gap-1.5 flex-wrap">
+                      <div className="flex items-center gap-1 flex-wrap">
+                        {[
+                          { label: "+2h", days: 0, hours: 2 },
+                          { label: "Tomorrow", days: 1 },
+                          { label: "+3 Days", days: 3 },
+                          { label: "+7 Days", days: 7 },
+                        ].map((preset) => (
+                          <button
+                            key={preset.label}
+                            type="button"
+                            onClick={() =>
+                              setQuickFollowUpInput(
+                                toLocalDateTimeInput(preset.days, preset.hours)
+                              )
+                            }
+                            className="px-2 py-0.5 text-[10px] font-semibold rounded bg-white border border-slate-200 text-slate-600 hover:bg-slate-100 cursor-pointer"
+                          >
+                            {preset.label}
+                          </button>
+                        ))}
+                      </div>
+                      <button
+                        type="submit"
+                        disabled={isSavingFollowUp}
+                        className="px-2.5 py-1 text-[11px] font-bold rounded-lg bg-[#3B8CFF] hover:bg-[#2570E8] text-white disabled:opacity-50 cursor-pointer"
+                      >
+                        {isSavingFollowUp ? "Saving..." : "Save"}
+                      </button>
+                    </div>
+                  </form>
+                ) : nextFollowUpTask ? (
+                  <div className="mt-1 space-y-1">
+                    {(() => {
+                      const badge = getFollowUpBadge(nextFollowUpTask.dueDate);
+                      return (
+                        <div className="flex items-center gap-1.5 flex-wrap">
+                          <Calendar className="w-3.5 h-3.5 text-amber-600 flex-shrink-0" />
+                          <span className="text-xs font-bold text-slate-900">
+                            {formatDateTimeShort(nextFollowUpTask.dueDate)}
+                          </span>
+                          <span
+                            className={`text-[10px] font-bold px-1.5 py-0.5 rounded border ${badge.className}`}
+                          >
+                            {badge.label}
+                          </span>
+                        </div>
+                      );
+                    })()}
+                    <p className="text-[11px] text-slate-500 truncate">
+                      {nextFollowUpTask.title}
+                    </p>
+                  </div>
+                ) : (
+                  <p className="text-xs font-semibold text-slate-400 mt-1.5">
+                    Not scheduled — click &ldquo;+ Set Date&rdquo;
+                  </p>
+                )}
+              </div>
+            </div>
+
+            {/* Quick Call / Activity Log Composer */}
+            <form
+              onSubmit={handleQuickLogActivity}
+              className="space-y-2.5 pt-3 border-t border-slate-100"
+            >
+              <div className="flex items-center justify-between gap-2 flex-wrap">
+                <span className="text-xs font-bold text-slate-700">
+                  Quick Call / Activity Log
+                </span>
+                <div className="flex items-center gap-1 flex-wrap">
+                  {(["CALL", "WHATSAPP", "EMAIL", "MEETING", "SITE_VISIT", "NOTE"] as const).map(
+                    (type) => (
+                      <button
+                        key={type}
+                        type="button"
+                        onClick={() => setActivityType(type)}
+                        className={`px-2.5 py-1 rounded-lg text-[11px] font-semibold transition cursor-pointer border ${
+                          activityType === type
+                            ? "bg-slate-900 text-white border-slate-900"
+                            : "bg-slate-50 text-slate-600 border-slate-200 hover:bg-slate-100"
+                        }`}
+                      >
+                        {type === "SITE_VISIT"
+                          ? "Site Visit"
+                          : type.charAt(0) + type.slice(1).toLowerCase()}
+                      </button>
+                    )
+                  )}
+                </div>
+              </div>
+
+              {/* Call outcome quick pills */}
+              {activityType === "CALL" && (
+                <div className="flex items-center gap-1.5 flex-wrap">
+                  <span className="text-[11px] text-slate-400 font-medium">Outcome:</span>
+                  {[
+                    "Connected",
+                    "No Answer",
+                    "Busy",
+                    "Callback Requested",
+                    "Payment Promised",
+                  ].map((outcome) => (
+                    <button
+                      key={outcome}
+                      type="button"
+                      onClick={() => setCallOutcome(outcome)}
+                      className={`px-2 py-0.5 rounded-md text-[10px] font-semibold border transition cursor-pointer ${
+                        callOutcome === outcome
+                          ? "bg-emerald-50 text-emerald-700 border-emerald-300"
+                          : "bg-white text-slate-500 border-slate-200 hover:bg-slate-50"
+                      }`}
+                    >
+                      {outcome}
+                    </button>
+                  ))}
+                </div>
+              )}
+
+              <div className="grid grid-cols-1 sm:grid-cols-12 gap-2">
+                <input
+                  type="text"
+                  value={activityNote}
+                  onChange={(e) => setActivityNote(e.target.value)}
+                  placeholder={`Log ${activityType.toLowerCase().replace("_", " ")} summary / next step...`}
+                  className="sm:col-span-6 px-3 py-2 text-xs rounded-xl border border-slate-200 bg-slate-50 focus:bg-white focus:outline-none focus:ring-2 focus:ring-[#3B8CFF]/20 text-slate-800 placeholder:text-slate-400"
+                  required
+                />
+                <input
+                  type="datetime-local"
+                  value={activityFollowUpDate}
+                  onChange={(e) => setActivityFollowUpDate(e.target.value)}
+                  title="Optional: Schedule Next Follow-Up Date"
+                  className="sm:col-span-4 px-2.5 py-2 text-xs rounded-xl border border-slate-200 bg-slate-50 focus:bg-white focus:outline-none focus:ring-2 focus:ring-[#3B8CFF]/20 text-slate-700"
+                />
+                <button
+                  type="submit"
+                  disabled={isLoggingActivity || !activityNote.trim()}
+                  className="sm:col-span-2 px-3 py-2 text-xs font-bold rounded-xl bg-[#3B8CFF] hover:bg-[#2570E8] active:scale-95 text-white transition cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed"
+                >
+                  {isLoggingActivity ? "Syncing..." : "Log"}
+                </button>
+              </div>
+            </form>
+
+            {/* Synced Activity & Follow-Up Timeline */}
+            {(activities.length > 0 || followUpTasks.length > 0) && (
+              <div className="pt-3 border-t border-slate-100 space-y-2.5">
+                <div className="flex items-center gap-1.5">
+                  {[
+                    { key: "ALL", label: `All (${activities.length})` },
+                    {
+                      key: "CALLS",
+                      label: `Calls (${activities.filter((a) => a.type === "CALL" || a.type === "WHATSAPP").length})`,
+                    },
+                    { key: "FOLLOWUPS", label: `Follow-Ups (${pendingFollowUps.length})` },
+                  ].map((tab) => (
+                    <button
+                      key={tab.key}
+                      type="button"
+                      onClick={() => setTimelineTab(tab.key as any)}
+                      className={`px-2.5 py-1 rounded-lg text-[11px] font-semibold transition cursor-pointer ${
+                        timelineTab === tab.key
+                          ? "bg-slate-100 text-slate-900"
+                          : "text-slate-500 hover:text-slate-800"
+                      }`}
+                    >
+                      {tab.label}
+                    </button>
+                  ))}
+                </div>
+
+                <div className="space-y-2 max-h-56 overflow-y-auto pr-1">
+                  {timelineTab === "FOLLOWUPS" ? (
+                    followUpTasks.length === 0 ? (
+                      <p className="text-[11px] text-slate-400 py-2">No follow-ups scheduled.</p>
+                    ) : (
+                      followUpTasks.map((task) => {
+                        const isDone = task.status === "COMPLETED";
+                        return (
+                          <div
+                            key={task.id}
+                            className="flex items-start justify-between gap-2 text-xs p-2.5 rounded-xl bg-slate-50/80 border border-slate-100"
+                          >
+                            <div className="flex items-start gap-2 min-w-0">
+                              <button
+                                type="button"
+                                onClick={() => !isDone && handleCompleteFollowUp(task.id)}
+                                disabled={isDone}
+                                className="mt-0.5 cursor-pointer disabled:cursor-default"
+                                title={isDone ? "Completed" : "Mark Completed"}
+                              >
+                                {isDone ? (
+                                  <CheckCircle2 className="w-4 h-4 text-emerald-500" />
+                                ) : (
+                                  <Circle className="w-4 h-4 text-slate-300 hover:text-emerald-500" />
+                                )}
+                              </button>
+                              <div className="min-w-0">
+                                <p
+                                  className={`font-semibold leading-snug ${
+                                    isDone ? "text-slate-400 line-through" : "text-slate-800"
+                                  }`}
+                                >
+                                  {task.title}
+                                </p>
+                                {task.description && (
+                                  <p className="text-[11px] text-slate-500 mt-0.5 break-words">
+                                    {task.description}
+                                  </p>
+                                )}
+                              </div>
+                            </div>
+                            <span className="text-[10px] font-medium text-slate-400 whitespace-nowrap">
+                              {formatDateTimeShort(task.dueDate)}
+                            </span>
+                          </div>
+                        );
+                      })
+                    )
+                  ) : filteredTimelineActivities.length === 0 ? (
+                    <p className="text-[11px] text-slate-400 py-2">No matching activities yet.</p>
+                  ) : (
+                    filteredTimelineActivities.slice(0, 8).map((act) => (
+                      <div
+                        key={act.id}
+                        className="flex items-start justify-between gap-2 text-xs p-2.5 rounded-xl bg-slate-50/80 border border-slate-100"
+                      >
+                        <div className="flex items-start gap-2 min-w-0">
+                          <span className="mt-0.5 px-1.5 py-0.5 rounded text-[10px] font-bold bg-white border border-slate-200 text-slate-700 flex-shrink-0">
+                            {act.type}
+                          </span>
+                          <div className="min-w-0">
+                            <p className="font-semibold text-slate-800 leading-snug">{act.title}</p>
+                            {act.notes && (
+                              <p className="text-[11px] text-slate-500 mt-0.5 break-words">
+                                {act.notes}
+                              </p>
+                            )}
+                          </div>
+                        </div>
+                        <div className="text-right flex-shrink-0">
+                          <span className="text-[10px] text-slate-400 block whitespace-nowrap">
+                            {formatDateTimeShort(act.createdAt)}
+                          </span>
+                          {act.performedBy?.name && (
+                            <span className="text-[10px] text-slate-500 font-medium block">
+                              {act.performedBy.name}
+                            </span>
+                          )}
+                        </div>
+                      </div>
+                    ))
+                  )}
+                </div>
+              </div>
+            )}
           </div>
 
           {/* 2. Billing Recipients Card */}
@@ -661,7 +1664,34 @@ export function CustomerProfileDetailView({
 
             <div className="flex items-center justify-between text-xs pt-1">
               <span className="text-slate-400">To</span>
-              <span className="font-bold text-slate-900">{customer.billingEmail}</span>
+              <span className="font-bold text-slate-900 break-all">{customer.billingEmail}</span>
+            </div>
+
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 pt-3.5 mt-3.5 border-t border-slate-100">
+              <div>
+                <span className="text-xs text-slate-400 block mb-0.5">Correspondence Address</span>
+                <span
+                  className={`text-xs block leading-relaxed ${
+                    customer.correspondenceAddress
+                      ? "font-bold text-slate-900"
+                      : "font-medium text-slate-400"
+                  }`}
+                >
+                  {customer.correspondenceAddress || "Not added"}
+                </span>
+              </div>
+              <div>
+                <span className="text-xs text-slate-400 block mb-0.5">Permanent Address</span>
+                <span
+                  className={`text-xs block leading-relaxed ${
+                    customer.permanentAddress
+                      ? "font-bold text-slate-900"
+                      : "font-medium text-slate-400"
+                  }`}
+                >
+                  {customer.permanentAddress || "Not added"}
+                </span>
+              </div>
             </div>
           </div>
 
@@ -1085,6 +2115,66 @@ export function CustomerProfileDetailView({
                   required
                 />
               </div>
+              <div>
+                <label className="block text-xs font-bold text-slate-700 mb-1">Secondary Contact</label>
+                <input
+                  type="text"
+                  placeholder="e.g. +91 98765 43210"
+                  value={editSecondaryContact}
+                  onChange={(e) => setEditSecondaryContact(e.target.value)}
+                  className="w-full px-3 py-2 text-xs rounded-xl border border-slate-200 focus:outline-none focus:ring-2 focus:ring-[#3B8CFF]"
+                />
+              </div>
+              <div>
+                <label className="block text-xs font-bold text-slate-700 mb-1">Co-Owner Name</label>
+                <input
+                  type="text"
+                  placeholder="e.g. Mrs. Priya Gupta"
+                  value={editCoOwnerName}
+                  onChange={(e) => setEditCoOwnerName(e.target.value)}
+                  className="w-full px-3 py-2 text-xs rounded-xl border border-slate-200 focus:outline-none focus:ring-2 focus:ring-[#3B8CFF]"
+                />
+              </div>
+              <div>
+                <label className="block text-xs font-bold text-slate-700 mb-1">Nominee Name</label>
+                <input
+                  type="text"
+                  placeholder="e.g. Mr. Rohan Gupta"
+                  value={editNomineeName}
+                  onChange={(e) => setEditNomineeName(e.target.value)}
+                  className="w-full px-3 py-2 text-xs rounded-xl border border-slate-200 focus:outline-none focus:ring-2 focus:ring-[#3B8CFF]"
+                />
+              </div>
+              <div>
+                <label className="block text-xs font-bold text-slate-700 mb-1">Lead Source</label>
+                <input
+                  type="text"
+                  placeholder="e.g. Website, Channel Partner, Referral, Google Ads"
+                  value={editLeadSource}
+                  onChange={(e) => setEditLeadSource(e.target.value)}
+                  className="w-full px-3 py-2 text-xs rounded-xl border border-slate-200 focus:outline-none focus:ring-2 focus:ring-[#3B8CFF]"
+                />
+              </div>
+              <div>
+                <label className="block text-xs font-bold text-slate-700 mb-1">Assigned Sales Officer</label>
+                <input
+                  type="text"
+                  placeholder="e.g. Rahul Verma"
+                  value={editSalesOfficer}
+                  onChange={(e) => setEditSalesOfficer(e.target.value)}
+                  className="w-full px-3 py-2 text-xs rounded-xl border border-slate-200 focus:outline-none focus:ring-2 focus:ring-[#3B8CFF]"
+                />
+              </div>
+              <div>
+                <label className="block text-xs font-bold text-slate-700 mb-1">Lead Assignee</label>
+                <input
+                  type="text"
+                  placeholder="e.g. Ananya Sharma"
+                  value={editLeadAssignee}
+                  onChange={(e) => setEditLeadAssignee(e.target.value)}
+                  className="w-full px-3 py-2 text-xs rounded-xl border border-slate-200 focus:outline-none focus:ring-2 focus:ring-[#3B8CFF]"
+                />
+              </div>
               <div className="flex items-center justify-end gap-2 pt-2">
                 <button
                   type="button"
@@ -1098,6 +2188,75 @@ export function CustomerProfileDetailView({
                   className="px-4 py-2 text-xs font-bold rounded-xl bg-[#3B8CFF] hover:bg-[#2570E8] text-white"
                 >
                   Save Changes
+                </button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
+
+      {/* Add / Edit Co-Owner, Secondary Contact & Nominee Modal */}
+      {isCoOwnerModalOpen && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center p-3 sm:p-4 bg-slate-950/60 backdrop-blur-xs overflow-y-auto">
+          <div className="bg-white rounded-2xl p-4 sm:p-6 max-w-md w-full shadow-2xl border border-slate-200 animate-in zoom-in-95 max-h-[calc(100dvh-2rem)] overflow-y-auto">
+            <h3 className="text-base font-bold text-slate-900 mb-1">
+              {editingCoOwnerId ? "Edit Co-Owner & Nominee" : "Add Co-Owner, Secondary & Nominee"}
+            </h3>
+            <p className="text-xs text-slate-500 mb-4">
+              Add joint owner, alternate contact, or nominee details for {customer.name}.
+            </p>
+            <form onSubmit={handleSaveCoOwnerEntry} className="space-y-3.5">
+              <div>
+                <label className="block text-xs font-bold text-slate-700 mb-1">Co-Owner Name</label>
+                <input
+                  type="text"
+                  placeholder="e.g. Mrs. Priya Gupta"
+                  value={modalCoOwnerName}
+                  onChange={(e) => setModalCoOwnerName(e.target.value)}
+                  className="w-full px-3 py-2 text-xs rounded-xl border border-slate-200 focus:outline-none focus:ring-2 focus:ring-emerald-500"
+                />
+              </div>
+              <div>
+                <label className="block text-xs font-bold text-slate-700 mb-1">Secondary Contact</label>
+                <input
+                  type="text"
+                  placeholder="e.g. +91 98765 43210"
+                  value={modalSecondaryContact}
+                  onChange={(e) => setModalSecondaryContact(e.target.value)}
+                  className="w-full px-3 py-2 text-xs rounded-xl border border-slate-200 focus:outline-none focus:ring-2 focus:ring-emerald-500"
+                />
+              </div>
+              <div>
+                <label className="block text-xs font-bold text-slate-700 mb-1">Nominee Name</label>
+                <input
+                  type="text"
+                  placeholder="e.g. Mr. Rohan Gupta"
+                  value={modalNomineeName}
+                  onChange={(e) => setModalNomineeName(e.target.value)}
+                  className="w-full px-3 py-2 text-xs rounded-xl border border-slate-200 focus:outline-none focus:ring-2 focus:ring-emerald-500"
+                />
+              </div>
+              <div className="flex items-center justify-end gap-2 pt-2">
+                <button
+                  type="button"
+                  onClick={() => {
+                    setIsCoOwnerModalOpen(false);
+                    setEditingCoOwnerId(null);
+                  }}
+                  className="px-4 py-2 text-xs font-semibold rounded-xl border border-slate-200 text-slate-600 hover:bg-slate-50 cursor-pointer"
+                >
+                  Cancel
+                </button>
+                <button
+                  type="submit"
+                  disabled={
+                    !modalCoOwnerName.trim() &&
+                    !modalSecondaryContact.trim() &&
+                    !modalNomineeName.trim()
+                  }
+                  className="px-4 py-2 text-xs font-bold rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed"
+                >
+                  {editingCoOwnerId ? "Save Changes" : "Add Entry"}
                 </button>
               </div>
             </form>
@@ -1119,6 +2278,41 @@ export function CustomerProfileDetailView({
                   onChange={(e) => setEditBillingEmail(e.target.value)}
                   className="w-full px-3 py-2 text-xs rounded-xl border border-slate-200 focus:outline-none focus:ring-2 focus:ring-[#3B8CFF]"
                   required
+                />
+              </div>
+              <div>
+                <label className="block text-xs font-bold text-slate-700 mb-1">
+                  Correspondence Address
+                </label>
+                <textarea
+                  rows={2}
+                  placeholder="House / Flat No., Street, City, State, PIN..."
+                  value={editCorrespondenceAddress}
+                  onChange={(e) => setEditCorrespondenceAddress(e.target.value)}
+                  className="w-full px-3 py-2 text-xs rounded-xl border border-slate-200 focus:outline-none focus:ring-2 focus:ring-[#3B8CFF]"
+                />
+              </div>
+              <div>
+                <div className="flex items-center justify-between mb-1">
+                  <label className="block text-xs font-bold text-slate-700">
+                    Permanent Address
+                  </label>
+                  {editCorrespondenceAddress.trim() && (
+                    <button
+                      type="button"
+                      onClick={() => setEditPermanentAddress(editCorrespondenceAddress)}
+                      className="text-[11px] font-semibold text-[#3B8CFF] hover:text-[#2570E8] cursor-pointer"
+                    >
+                      Same as Correspondence
+                    </button>
+                  )}
+                </div>
+                <textarea
+                  rows={2}
+                  placeholder="Permanent residential address..."
+                  value={editPermanentAddress}
+                  onChange={(e) => setEditPermanentAddress(e.target.value)}
+                  className="w-full px-3 py-2 text-xs rounded-xl border border-slate-200 focus:outline-none focus:ring-2 focus:ring-[#3B8CFF]"
                 />
               </div>
               <div className="flex items-center justify-end gap-2 pt-2">

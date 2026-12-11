@@ -46,6 +46,8 @@ export function CustomersView({
   bookings = [],
   userRole,
 }: Props) {
+  // Synced local copy of customers so activity & follow-up updates reflect immediately across directory & profile
+  const [customersList, setCustomersList] = useState<any[]>(initialCustomers);
   // Default to the All Customers Directory; open CustomerProfileDetailView only when a customer is selected
   const [selectedCustomer, setSelectedCustomer] = useState<any | null>(null);
 
@@ -69,39 +71,25 @@ export function CustomersView({
             <ChevronLeft className="w-4 h-4" />
             <span>Back to All Customers Directory</span>
           </button>
-
-          <div className="flex items-center gap-2">
-            <button
-              onClick={() => setIsAddCustomerModalOpen(true)}
-              className="px-3 py-1.5 text-xs font-bold bg-emerald-600 hover:bg-emerald-700 text-white rounded-xl shadow-2xs flex items-center gap-1.5 transition cursor-pointer"
-            >
-              <Plus className="w-3.5 h-3.5" />
-              <span>New Customer</span>
-            </button>
-          </div>
         </div>
 
         {/* Customer Detail Profile exactly matching the screenshot */}
         <CustomerProfileDetailView
           customer={selectedCustomer}
           onBack={() => setSelectedCustomer(null)}
-        />
-
-        {/* New Customer Modal */}
-        <UrbanGaonEnquiryModal
-          isOpen={isAddCustomerModalOpen}
-          onClose={() => setIsAddCustomerModalOpen(false)}
-          projects={projects}
-          agents={users}
-          formType="customer"
-          title="UrbanGaon Customer Registration Form"
+          onCustomerUpdate={(updated) => {
+            setSelectedCustomer(updated);
+            setCustomersList((prev) =>
+              prev.map((c) => (c.id === updated.id ? updated : c))
+            );
+          }}
         />
       </div>
     );
   }
 
   // Filter customers for directory
-  const filteredCustomers = initialCustomers.filter((c) => {
+  const filteredCustomers = customersList.filter((c) => {
     if (selectedProjectId !== "ALL" && c.projectId !== selectedProjectId) return false;
 
     if (selectedFilterTab === "BOOKED" && c.status !== "BOOKED") return false;

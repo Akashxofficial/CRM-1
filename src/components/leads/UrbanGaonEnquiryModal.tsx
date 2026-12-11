@@ -204,6 +204,7 @@ export function UrbanGaonEnquiryModal({
   // Mobile & Real-time Email Suggestions
   const [mobile, setMobile] = useState("");
   const [email, setEmail] = useState("");
+  const [panCard, setPanCard] = useState("");
   const [isEmailFocused, setIsEmailFocused] = useState(false);
 
   // Demographics
@@ -274,6 +275,7 @@ export function UrbanGaonEnquiryModal({
       setTargetDigitLength(10);
       setMobile("");
       setEmail("");
+      setPanCard("");
       setDob("");
       setMaritalStatus("Single");
       setChildrenCount("");
@@ -497,6 +499,7 @@ export function UrbanGaonEnquiryModal({
     setCity("Jaipur");
     setState("Rajasthan");
     setPinCode("302006");
+    setPanCard("");
     setDob("");
     setMaritalStatus("Single");
     setChildrenCount("");
@@ -610,6 +613,11 @@ export function UrbanGaonEnquiryModal({
           locked.add("childrenCount");
         }
       }
+      const panMatch = n.match(/- PAN Card:\s*([A-Z0-9]+)/i);
+      if (panMatch?.[1] && panMatch[1].toUpperCase() !== "N/A" && panMatch[1].toUpperCase() !== "NA") {
+        setPanCard(panMatch[1].toUpperCase().slice(0, 10));
+        locked.add("panCard");
+      }
     }
 
     setLockedFields(locked);
@@ -685,6 +693,7 @@ export function UrbanGaonEnquiryModal({
     lastName: lastName || "",
     email: email || `${firstName.toLowerCase() || "lead"}.${lastName.toLowerCase() || "user"}@customer.in`,
     mobile: `${countryDialCode} ${mobile || "9876543210"}`,
+    panCard: panCard || "",
     address,
     city,
     state,
@@ -745,6 +754,13 @@ export function UrbanGaonEnquiryModal({
       return;
     }
 
+    // PAN Card Check (optional — if entered, must match valid 10-char Indian PAN format)
+    const cleanPan = panCard.trim().toUpperCase();
+    if (cleanPan && !/^[A-Z]{5}[0-9]{4}[A-Z]$/.test(cleanPan)) {
+      setError("Please enter a valid 10-character PAN Card number (e.g. ABCDE1234F).");
+      return;
+    }
+
     startTransition(async () => {
       let sourceLabel = sourceOption;
       if (sourceOption.includes("Channel Partner") && channelPartnerName) {
@@ -770,6 +786,7 @@ export function UrbanGaonEnquiryModal({
       const noteContent = `
 [UrbanGaon Customer Enquiry Form ${initialLead ? "Updated" : "Captured"}]
 - Correspondence: ${address}, ${city}, ${state}, ${country} - ${pinCode}
+- PAN Card: ${cleanPan || "N/A"}
 - Profile: ${customerProfile} | ${designation} @ ${companyName} (${department}) | Income: ${annualIncome || "N/A"}
 - Housing: Style: ${housingStyle} | Purpose: ${purposeOfPurchase} | Timeline: ${purchaseTimeline} | Budget: ${budgetRange}
 - Residential Status: ${residentialStatus} | Living: ${livingStatus} | Marital: ${maritalStatus} (${childrenCount ? childrenCount + " children" : "0 children"})
@@ -1294,8 +1311,8 @@ export function UrbanGaonEnquiryModal({
                 </div>
               </div>
 
-              {/* Mobile (Real-Time Synced Flag + Strict Validation) & Email */}
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
+              {/* Mobile (Real-Time Synced Flag + Strict Validation), Email & PAN Card */}
+              <div className="grid grid-cols-1 sm:grid-cols-3 gap-3.5">
                 {/* 1. AUTO-ASSIGNED COUNTRY FLAG & STRICT DIGIT VALIDATION */}
                 <div>
                   <div className="flex items-center justify-between mb-1">
@@ -1463,6 +1480,48 @@ export function UrbanGaonEnquiryModal({
                       </button>
                     ))}
                   </div>
+                </div>
+
+                {/* 3. PAN CARD NUMBER (OPTIONAL) */}
+                <div>
+                  <div className="flex items-center justify-between mb-1">
+                    <label className="text-[11px] font-bold text-slate-700">
+                      PAN Card <span className="text-slate-400 font-normal">(Optional)</span>
+                    </label>
+                    {panCard.length > 0 && (
+                      <span
+                        className={`text-[10px] font-semibold px-2 py-0.5 rounded-full transition ${
+                          /^[A-Z]{5}[0-9]{4}[A-Z]$/.test(panCard)
+                            ? "bg-emerald-100 text-emerald-700"
+                            : "bg-amber-100 text-amber-800"
+                        }`}
+                      >
+                        {/^[A-Z]{5}[0-9]{4}[A-Z]$/.test(panCard)
+                          ? "Valid PAN"
+                          : `${panCard.length}/10`}
+                      </span>
+                    )}
+                  </div>
+                  <input
+                    type="text"
+                    maxLength={10}
+                    disabled={isFieldLocked("panCard")}
+                    value={panCard}
+                    onChange={(e) => {
+                      if (isFieldLocked("panCard")) return;
+                      const formatted = e.target.value
+                        .toUpperCase()
+                        .replace(/[^A-Z0-9]/g, "")
+                        .slice(0, 10);
+                      setPanCard(formatted);
+                      if (error) setError("");
+                    }}
+                    placeholder="e.g. ABCDE1234F"
+                    className="w-full px-3 py-2 rounded-xl bg-white border border-slate-200 text-slate-900 font-semibold uppercase tracking-wider focus:outline-none focus:ring-2 focus:ring-[#3B8CFF]"
+                  />
+                  <span className="text-[10px] text-slate-400 block mt-1">
+                    Format: 5 letters + 4 digits + 1 letter
+                  </span>
                 </div>
               </div>
             </div>

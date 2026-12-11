@@ -61,17 +61,62 @@ export function TodayView({ userName = "Demo", tasks = [] }: Props) {
           </div>
 
           {/* Caught Up / Task List Card */}
-          <div className="p-8 sm:p-12 rounded-2xl bg-white border border-slate-200/90 shadow-2xs flex flex-col items-center justify-center text-center">
-            <div className="w-12 h-12 rounded-full bg-emerald-50 text-emerald-500 flex items-center justify-center mb-3">
-              <CheckCircle2 className="w-8 h-8" />
+          {tasks.length === 0 ? (
+            <div className="p-8 sm:p-12 rounded-2xl bg-white border border-slate-200/90 shadow-2xs flex flex-col items-center justify-center text-center">
+              <div className="w-12 h-12 rounded-full bg-emerald-50 text-emerald-500 flex items-center justify-center mb-3">
+                <CheckCircle2 className="w-8 h-8" />
+              </div>
+              <h2 className="text-base font-bold text-slate-900 font-heading">
+                You&apos;re all caught up
+              </h2>
+              <p className="text-xs text-slate-400 mt-1 max-w-sm">
+                No follow-ups or visits due in the next 7 days.
+              </p>
             </div>
-            <h2 className="text-base font-bold text-slate-900 font-heading">
-              You&apos;re all caught up
-            </h2>
-            <p className="text-xs text-slate-400 mt-1 max-w-sm">
-              No follow-ups or visits due in the next 7 days.
-            </p>
-          </div>
+          ) : (
+            <div className="p-5 rounded-2xl bg-white border border-slate-200/90 shadow-2xs space-y-3">
+              <h2 className="text-sm font-bold text-slate-900 font-heading">
+                Scheduled Follow-Ups ({tasks.length})
+              </h2>
+              <div className="divide-y divide-slate-100">
+                {tasks.map((task) => {
+                  const due = new Date(task.dueDate);
+                  const isOverdue = due.getTime() < Date.now();
+                  return (
+                    <div key={task.id} className="py-3 flex items-start justify-between gap-3">
+                      <div className="min-w-0">
+                        <div className="flex items-center gap-2 flex-wrap">
+                          <span className="text-xs font-bold text-slate-900">{task.title}</span>
+                          {isOverdue && (
+                            <span className="text-[10px] font-bold px-1.5 py-0.5 rounded bg-rose-50 text-rose-600 border border-rose-200">
+                              Overdue
+                            </span>
+                          )}
+                        </div>
+                        {task.lead?.name && (
+                          <p className="text-[11px] text-slate-500 mt-0.5">
+                            Customer: <strong className="text-slate-700">{task.lead.name}</strong>
+                            {task.lead.phone ? ` · ${task.lead.phone}` : ""}
+                          </p>
+                        )}
+                        {task.description && (
+                          <p className="text-[11px] text-slate-400 mt-0.5">{task.description}</p>
+                        )}
+                      </div>
+                      <span className="text-[11px] font-semibold text-slate-500 whitespace-nowrap">
+                        {due.toLocaleString("en-IN", {
+                          day: "2-digit",
+                          month: "short",
+                          hour: "2-digit",
+                          minute: "2-digit",
+                        })}
+                      </span>
+                    </div>
+                  );
+                })}
+              </div>
+            </div>
+          )}
         </div>
 
         {/* Right Column (1 Col) */}

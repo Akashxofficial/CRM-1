@@ -594,60 +594,141 @@ ${data.notes ? `- Notes: ${data.notes}` : ""}
 
 export async function addLeadActivityAction(data: {
   leadId: string;
+  phone?: string;
   type: string;
   title: string;
   notes?: string;
   siteVisitDate?: string;
 }) {
+  const user = await getCurrentUser().catch(() => null);
   try {
-    const activity = await prisma.leadActivity.create({
-      data: {
-        leadId: data.leadId,
-        type: data.type,
-        title: data.title,
-        notes: data.notes,
-        siteVisitDate: data.siteVisitDate ? new Date(data.siteVisitDate) : null,
-        performedById: null,
-      },
-    });
+    let targetLeadId: string | null = null;
+    if (isValidObjectId(data.leadId)) {
+      const found = await prisma.lead.findUnique({ where: { id: data.leadId }, select: { id: true } });
+      if (found) targetLeadId = found.id;
+    }
+    if (!targetLeadId && data.phone) {
+      const found = await prisma.lead.findFirst({ where: { phone: data.phone }, select: { id: true } });
+      if (found) targetLeadId = found.id;
+    }
 
-    revalidatePath("/leads");
-    return { success: true, activity };
+    if (targetLeadId) {
+      let validUserId = isValidObjectId(user?.id) ? user!.id : null;
+      if (validUserId) {
+        const userExists = await prisma.user.findUnique({ where: { id: validUserId }, select: { id: true } });
+        if (!userExists) validUserId = null;
+      }
+
+      const activity = await prisma.leadActivity.create({
+        data: {
+          leadId: targetLeadId,
+          type: data.type,
+          title: data.title,
+          notes: data.notes,
+          siteVisitDate: data.siteVisitDate ? new Date(data.siteVisitDate) : null,
+          performedById: validUserId,
+        },
+        include: { performedBy: true },
+      });
+
+      invalidateCache("leads");
+      invalidateCache("customers");
+      invalidateCache("dashboard");
+      revalidatePath("/customers");
+      revalidatePath("/leads");
+      revalidatePath("/calls");
+      revalidatePath("/today");
+      revalidatePath("/dashboard");
+      return { success: true, synced: true, activity };
+    }
   } catch (error) {
     console.warn("Database addLeadActivity error:", error);
-    return { success: true, activity: { id: `act-${Date.now()}`, ...data } };
   }
+
+  return {
+    success: true,
+    synced: false,
+    activity: {
+      id: `act-${Date.now()}`,
+      leadId: data.leadId,
+      type: data.type,
+      title: data.title,
+      notes: data.notes,
+      createdAt: new Date().toISOString(),
+      performedBy: user ? { name: user.name } : undefined,
+    },
+  };
 }
 
 export async function addLeadTaskAction(data: {
   leadId: string;
+  phone?: string;
   title: string;
   description?: string;
   dueDate: string;
   priority?: string;
   assignedToId?: string;
 }) {
-  const user = await getCurrentUser();
+  const user = await getCurrentUser().catch(() => null);
   try {
-    const task = await prisma.leadTask.create({
-      data: {
-        leadId: data.leadId,
-        title: data.title,
-        description: data.description,
-        dueDate: new Date(data.dueDate),
-        priority: data.priority || "MEDIUM",
-        status: "PENDING",
-        assignedToId: data.assignedToId || user.id,
-      },
-    });
+    let targetLead: any = null;
+    if (isValidObjectId(data.leadId)) {
+      targetLead = await prisma.lead.findUnique({ where: { id: data.leadId }, select: { id: true, assignedToId: true } });
+    }
+    if (!targetLead && data.phone) {
+      targetLead = await prisma.lead.findFirst({ where: { phone: data.phone }, select: { id: true, assignedToId: true } });
+    }
 
-    revalidatePath("/leads");
-    revalidatePath("/dashboard");
-    return { success: true, task };
+    if (targetLead) {
+      let validAssigneeId: string | null = null;
+      const candidateId = data.assignedToId || user?.id || targetLead.assignedToId;
+      if (isValidObjectId(candidateId)) {
+        const userExists = await prisma.user.findUnique({ where: { id: candidateId }, select: { id: true } });
+        if (userExists) validAssigneeId = userExists.id;
+      }
+
+      const task = await prisma.leadTask.create({
+        data: {
+          leadId: targetLead.id,
+          title: data.title,
+          description: data.description,
+          dueDate: new Date(data.dueDate),
+          priority: data.priority || "MEDIUM",
+          status: "PENDING",
+          assignedToId: validAssigneeId,
+        },
+        include: { assignedTo: true },
+      });
+
+      invalidateCache("leads");
+      invalidateCache("customers");
+      invalidateCache("tasks_today");
+      invalidateCache("dashboard");
+      revalidatePath("/customers");
+      revalidatePath("/leads");
+      revalidatePath("/calls");
+      revalidatePath("/today");
+      revalidatePath("/dashboard");
+      return { success: true, synced: true, task };
+    }
   } catch (error) {
     console.warn("Database addLeadTask error:", error);
-    return { success: true, task: { id: `task-${Date.now()}`, ...data } };
   }
+
+  return {
+    success: true,
+    synced: false,
+    task: {
+      id: `task-${Date.now()}`,
+      leadId: data.leadId,
+      title: data.title,
+      description: data.description,
+      dueDate: new Date(data.dueDate).toISOString(),
+      priority: data.priority || "MEDIUM",
+      status: "PENDING",
+      assignedTo: user ? { name: user.name } : undefined,
+    },
+  };
 }
 
 export async function toggleTaskStatusAction(taskId: string, newStatus: string) {
@@ -657,17 +738,27 @@ export async function toggleTaskStatusAction(taskId: string, newStatus: string) 
         where: { id: taskId },
         data: { status: newStatus },
       });
+      invalidateCache("leads");
+      invalidateCache("customers");
+      invalidateCache("tasks_today");
+      invalidateCache("dashboard");
+      revalidatePath("/customers");
       revalidatePath("/leads");
+      revalidatePath("/today");
       revalidatePath("/dashboard");
-      return { success: true, task };
+      return { success: true, synced: true, task };
     }
   } catch (error) {
     console.warn("Database toggleTaskStatusAction error:", error);
   }
 
+  invalidateCache("leads");
+  invalidateCache("tasks_today");
+  revalidatePath("/customers");
   revalidatePath("/leads");
+  revalidatePath("/today");
   revalidatePath("/dashboard");
-  return { success: true, task: { id: taskId, status: newStatus } };
+  return { success: true, synced: false, task: { id: taskId, status: newStatus } };
 }
 
 export async function scheduleSiteVisitAndTransferToDealsAction(data: {
