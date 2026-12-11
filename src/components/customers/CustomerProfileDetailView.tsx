@@ -29,6 +29,8 @@ import {
   MessageSquare,
   Sparkles,
   UserCheck,
+  Camera,
+  X,
 } from "lucide-react";
 import { formatCurrency, formatDate } from "@/lib/utils";
 import {
@@ -84,6 +86,45 @@ interface CoOwnerEntry {
   coOwnerName: string;
   secondaryContact: string;
   nomineeName: string;
+  photoUrl?: string;
+}
+
+function resizePassportPhoto(file: File): Promise<string> {
+  return new Promise((resolve, reject) => {
+    if (!file.type.startsWith("image/")) {
+      reject(new Error("Please select an image file."));
+      return;
+    }
+    const reader = new FileReader();
+    reader.onload = () => {
+      const img = new Image();
+      img.onload = () => {
+        const targetW = 210;
+        const targetH = 270;
+        const canvas = document.createElement("canvas");
+        canvas.width = targetW;
+        canvas.height = targetH;
+        const ctx = canvas.getContext("2d");
+        if (!ctx) {
+          resolve(String(reader.result || ""));
+          return;
+        }
+        const scale = Math.max(targetW / img.width, targetH / img.height);
+        const drawW = img.width * scale;
+        const drawH = img.height * scale;
+        const offsetX = (targetW - drawW) / 2;
+        const offsetY = (targetH - drawH) / 2;
+        ctx.fillStyle = "#ffffff";
+        ctx.fillRect(0, 0, targetW, targetH);
+        ctx.drawImage(img, offsetX, offsetY, drawW, drawH);
+        resolve(canvas.toDataURL("image/jpeg", 0.85));
+      };
+      img.onerror = () => reject(new Error("Could not process image."));
+      img.src = String(reader.result || "");
+    };
+    reader.onerror = () => reject(new Error("Failed to read file."));
+    reader.readAsDataURL(file);
+  });
 }
 
 interface Props {
@@ -103,6 +144,7 @@ export function CustomerProfileDetailView({
     name: initialCustomer?.name || "Pratik Gowardhane",
     phone: initialCustomer?.phone || "7045901129",
     email: initialCustomer?.email || "pratik291190@gmail.com",
+    photoUrl: initialCustomer?.photoUrl || "",
     coOwnerName: initialCustomer?.coOwnerName || "",
     secondaryContact: initialCustomer?.secondaryContact || initialCustomer?.secondaryPhone || "",
     nomineeName: initialCustomer?.nomineeName || "",
@@ -153,6 +195,7 @@ export function CustomerProfileDetailView({
   const [modalCoOwnerName, setModalCoOwnerName] = useState("");
   const [modalSecondaryContact, setModalSecondaryContact] = useState("");
   const [modalNomineeName, setModalNomineeName] = useState("");
+  const [modalCoOwnerPhoto, setModalCoOwnerPhoto] = useState("");
 
   // Form states for edits
   const [editName, setEditName] = useState(customer.name);
@@ -522,11 +565,77 @@ export function CustomerProfileDetailView({
     }
   };
 
+  const handleCustomerPhotoUpload = async (file?: File | null) => {
+    if (!file) return;
+    try {
+      const dataUrl = await resizePassportPhoto(file);
+      setCustomer((prev) => {
+        const next = { ...prev, photoUrl: dataUrl };
+        try {
+          const existing = JSON.parse(window.localStorage.getItem(detailsStorageKey) || "{}");
+          window.localStorage.setItem(
+            detailsStorageKey,
+            JSON.stringify({ ...existing, photoUrl: dataUrl })
+          );
+        } catch {
+          // Ignore storage write errors
+        }
+        return next;
+      });
+      if (onCustomerUpdate && initialCustomer) {
+        onCustomerUpdate({ ...initialCustomer, photoUrl: dataUrl });
+      }
+      showToast("Customer passport photo updated!");
+    } catch {
+      showToast("Please upload a valid image file.");
+    }
+  };
+
+  const handleRemoveCustomerPhoto = () => {
+    setCustomer((prev) => ({ ...prev, photoUrl: "" }));
+    try {
+      const existing = JSON.parse(window.localStorage.getItem(detailsStorageKey) || "{}");
+      window.localStorage.setItem(
+        detailsStorageKey,
+        JSON.stringify({ ...existing, photoUrl: "" })
+      );
+    } catch {
+      // Ignore storage write errors
+    }
+    if (onCustomerUpdate && initialCustomer) {
+      onCustomerUpdate({ ...initialCustomer, photoUrl: "" });
+    }
+    showToast("Customer photo removed.");
+  };
+
+  const handleCoOwnerInlinePhotoUpload = async (entryId: string, file?: File | null) => {
+    if (!file) return;
+    try {
+      const dataUrl = await resizePassportPhoto(file);
+      const next = coOwnerEntries.map((item) =>
+        item.id === entryId ? { ...item, photoUrl: dataUrl } : item
+      );
+      persistCoOwners(next);
+      showToast("Co-Owner passport photo updated!");
+    } catch {
+      showToast("Please upload a valid image file.");
+    }
+  };
+
+  const handleRemoveCoOwnerPhoto = (entryId: string) => {
+    const next = coOwnerEntries.map((item) =>
+      item.id === entryId ? { ...item, photoUrl: "" } : item
+    );
+    persistCoOwners(next);
+    showToast("Co-Owner photo removed.");
+  };
+
   const handleOpenAddCoOwner = () => {
     setEditingCoOwnerId(null);
     setModalCoOwnerName("");
     setModalSecondaryContact("");
     setModalNomineeName("");
+    setModalCoOwnerPhoto("");
     setIsCoOwnerModalOpen(true);
   };
 
@@ -535,6 +644,7 @@ export function CustomerProfileDetailView({
     setModalCoOwnerName(entry.coOwnerName);
     setModalSecondaryContact(entry.secondaryContact);
     setModalNomineeName(entry.nomineeName);
+    setModalCoOwnerPhoto(entry.photoUrl || "");
     setIsCoOwnerModalOpen(true);
   };
 
@@ -548,7 +658,13 @@ export function CustomerProfileDetailView({
     if (editingCoOwnerId) {
       const next = coOwnerEntries.map((item) =>
         item.id === editingCoOwnerId
-          ? { ...item, coOwnerName, secondaryContact, nomineeName }
+          ? {
+              ...item,
+              coOwnerName,
+              secondaryContact,
+              nomineeName,
+              photoUrl: modalCoOwnerPhoto,
+            }
           : item
       );
       persistCoOwners(next);
@@ -561,6 +677,7 @@ export function CustomerProfileDetailView({
           coOwnerName,
           secondaryContact,
           nomineeName,
+          photoUrl: modalCoOwnerPhoto,
         },
       ];
       persistCoOwners(next);
@@ -587,6 +704,7 @@ export function CustomerProfileDetailView({
           name: parsed.name ?? prev.name,
           phone: parsed.phone ?? prev.phone,
           email: parsed.email ?? prev.email,
+          photoUrl: parsed.photoUrl ?? prev.photoUrl,
           coOwnerName: parsed.coOwnerName ?? prev.coOwnerName,
           secondaryContact: parsed.secondaryContact ?? prev.secondaryContact,
           nomineeName: parsed.nomineeName ?? prev.nomineeName,
@@ -891,6 +1009,7 @@ export function CustomerProfileDetailView({
       name: editName.trim(),
       phone: editPhone.trim(),
       email: editEmail.trim(),
+      photoUrl: customer.photoUrl,
       coOwnerName: editCoOwnerName.trim(),
       secondaryContact: editSecondaryContact.trim(),
       nomineeName: editNomineeName.trim(),
@@ -1119,26 +1238,26 @@ export function CustomerProfileDetailView({
           </div>
         </div>
 
-        {/* Compact Responsive Lead Source & Lead Assignee Badges */}
+        {/* Compact Responsive Lead Source & Lead Assignee Badges (Green Synced Theme) */}
         <div className="flex flex-wrap items-center gap-1.5 pl-11 lg:pl-0">
           <span
             title={`Lead Source: ${customer.leadSource || "Direct"}`}
-            className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-blue-50/80 border border-blue-200/70 text-[11px] max-w-[180px] sm:max-w-[200px]"
+            className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-emerald-50/85 border border-emerald-200/80 text-[11px] max-w-[180px] sm:max-w-[200px]"
           >
-            <Sparkles className="w-3 h-3 text-[#3B8CFF] flex-shrink-0" />
-            <span className="text-slate-500 font-medium flex-shrink-0">Source:</span>
-            <span className="font-bold text-slate-800 truncate">
+            <Sparkles className="w-3 h-3 text-emerald-600 flex-shrink-0" />
+            <span className="text-emerald-700/80 font-medium flex-shrink-0">Source:</span>
+            <span className="font-bold text-emerald-950 truncate">
               {(customer.leadSource || "Direct").split("/")[0].trim()}
             </span>
           </span>
 
           <span
             title={`Lead Assignee: ${customer.leadAssignee || "Unassigned"}`}
-            className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-purple-50/70 border border-purple-200/70 text-[11px] max-w-[170px] sm:max-w-[190px]"
+            className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-emerald-50/85 border border-emerald-200/80 text-[11px] max-w-[170px] sm:max-w-[190px]"
           >
-            <UserCheck className="w-3 h-3 text-purple-600 flex-shrink-0" />
-            <span className="text-slate-500 font-medium flex-shrink-0">Assignee:</span>
-            <span className="font-bold text-slate-800 truncate">
+            <UserCheck className="w-3 h-3 text-emerald-600 flex-shrink-0" />
+            <span className="text-emerald-700/80 font-medium flex-shrink-0">Assignee:</span>
+            <span className="font-bold text-emerald-950 truncate">
               {(customer.leadAssignee || "Unassigned").replace(/\s*\([^)]*\)\s*/g, "").trim()}
             </span>
           </span>
@@ -1174,18 +1293,68 @@ export function CustomerProfileDetailView({
               </div>
             </div>
 
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-              <div>
-                <span className="text-xs text-slate-400 block mb-0.5">Name</span>
-                <span className="text-xs font-bold text-slate-900 block">{customer.name}</span>
+            <div className="flex flex-col sm:flex-row items-start gap-4">
+              {/* Customer Passport-Size Photo (35x45mm Portrait Ratio) */}
+              <div className="relative group flex-shrink-0">
+                <label
+                  className="block w-[78px] h-[98px] rounded-xl border border-dashed border-slate-300 bg-slate-50 hover:border-[#3B8CFF] hover:bg-blue-50/40 overflow-hidden cursor-pointer transition relative shadow-2xs"
+                  title="Upload Customer Passport Photo"
+                >
+                  {customer.photoUrl ? (
+                    <>
+                      <img
+                        src={customer.photoUrl}
+                        alt={customer.name}
+                        className="w-full h-full object-cover"
+                      />
+                      <div className="absolute inset-0 bg-slate-900/45 opacity-0 group-hover:opacity-100 transition flex flex-col items-center justify-center text-white text-[10px] font-semibold gap-0.5">
+                        <Camera className="w-3.5 h-3.5" />
+                        <span>Change</span>
+                      </div>
+                    </>
+                  ) : (
+                    <div className="w-full h-full flex flex-col items-center justify-center text-slate-400 group-hover:text-[#3B8CFF] px-1 text-center gap-1">
+                      <Camera className="w-4 h-4" />
+                      <span className="text-[9px] font-semibold leading-tight">
+                        Passport Photo
+                      </span>
+                    </div>
+                  )}
+                  <input
+                    type="file"
+                    accept="image/*"
+                    className="hidden"
+                    onChange={(e) => {
+                      handleCustomerPhotoUpload(e.target.files?.[0]);
+                      e.target.value = "";
+                    }}
+                  />
+                </label>
+                {customer.photoUrl && (
+                  <button
+                    type="button"
+                    onClick={handleRemoveCustomerPhoto}
+                    className="absolute -top-1.5 -right-1.5 w-5 h-5 rounded-full bg-white border border-slate-200 text-slate-500 hover:text-rose-600 hover:border-rose-300 shadow-xs flex items-center justify-center opacity-0 group-hover:opacity-100 transition cursor-pointer"
+                    title="Remove photo"
+                  >
+                    <X className="w-3 h-3" />
+                  </button>
+                )}
               </div>
-              <div>
-                <span className="text-xs text-slate-400 block mb-0.5">Phone</span>
-                <span className="text-xs font-bold text-slate-900 block">{customer.phone}</span>
-              </div>
-              <div className="sm:col-span-2">
-                <span className="text-xs text-slate-400 block mb-0.5">Email</span>
-                <span className="text-xs font-bold text-slate-900 block break-all">{customer.email}</span>
+
+              <div className="flex-1 min-w-0 w-full grid grid-cols-1 sm:grid-cols-2 gap-4">
+                <div>
+                  <span className="text-xs text-slate-400 block mb-0.5">Name</span>
+                  <span className="text-xs font-bold text-slate-900 block">{customer.name}</span>
+                </div>
+                <div>
+                  <span className="text-xs text-slate-400 block mb-0.5">Phone</span>
+                  <span className="text-xs font-bold text-slate-900 block">{customer.phone}</span>
+                </div>
+                <div className="sm:col-span-2">
+                  <span className="text-xs text-slate-400 block mb-0.5">Email</span>
+                  <span className="text-xs font-bold text-slate-900 block break-all">{customer.email}</span>
+                </div>
               </div>
             </div>
           </div>
@@ -1240,42 +1409,92 @@ export function CustomerProfileDetailView({
                       </div>
                     </div>
 
-                    <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
-                      <div>
-                        <span className="text-[11px] text-slate-400 block mb-0.5">Co-Owner Name</span>
-                        <span
-                          className={`text-xs block ${
-                            entry.coOwnerName
-                              ? "font-bold text-slate-900"
-                              : "font-medium text-slate-400"
-                          }`}
+                    <div className="flex flex-col sm:flex-row items-start sm:items-center gap-4">
+                      {/* Co-Owner Passport-Size Photo (matching 35x45mm Portrait Ratio) */}
+                      <div className="relative group flex-shrink-0">
+                        <label
+                          className="block w-[78px] h-[98px] rounded-xl border border-dashed border-slate-300 bg-white hover:border-emerald-500 hover:bg-emerald-50/30 overflow-hidden cursor-pointer transition relative shadow-2xs"
+                          title="Upload Co-Owner Passport Photo"
                         >
-                          {entry.coOwnerName || "Not added"}
-                        </span>
+                          {entry.photoUrl ? (
+                            <>
+                              <img
+                                src={entry.photoUrl}
+                                alt={entry.coOwnerName || `Entry #${idx + 1}`}
+                                className="w-full h-full object-cover"
+                              />
+                              <div className="absolute inset-0 bg-slate-900/45 opacity-0 group-hover:opacity-100 transition flex flex-col items-center justify-center text-white text-[10px] font-semibold gap-0.5">
+                                <Camera className="w-3.5 h-3.5" />
+                                <span>Change</span>
+                              </div>
+                            </>
+                          ) : (
+                            <div className="w-full h-full flex flex-col items-center justify-center text-slate-400 group-hover:text-emerald-600 px-1 text-center gap-1">
+                              <Camera className="w-4 h-4" />
+                              <span className="text-[9px] font-semibold leading-tight">
+                                Passport Photo
+                              </span>
+                            </div>
+                          )}
+                          <input
+                            type="file"
+                            accept="image/*"
+                            className="hidden"
+                            onChange={(e) => {
+                              handleCoOwnerInlinePhotoUpload(entry.id, e.target.files?.[0]);
+                              e.target.value = "";
+                            }}
+                          />
+                        </label>
+                        {entry.photoUrl && (
+                          <button
+                            type="button"
+                            onClick={() => handleRemoveCoOwnerPhoto(entry.id)}
+                            className="absolute -top-1.5 -right-1.5 w-5 h-5 rounded-full bg-white border border-slate-200 text-slate-500 hover:text-rose-600 hover:border-rose-300 shadow-xs flex items-center justify-center opacity-0 group-hover:opacity-100 transition cursor-pointer"
+                            title="Remove photo"
+                          >
+                            <X className="w-3 h-3" />
+                          </button>
+                        )}
                       </div>
-                      <div>
-                        <span className="text-[11px] text-slate-400 block mb-0.5">Secondary Contact</span>
-                        <span
-                          className={`text-xs block ${
-                            entry.secondaryContact
-                              ? "font-bold text-slate-900"
-                              : "font-medium text-slate-400"
-                          }`}
-                        >
-                          {entry.secondaryContact || "Not added"}
-                        </span>
-                      </div>
-                      <div>
-                        <span className="text-[11px] text-slate-400 block mb-0.5">Nominee Name</span>
-                        <span
-                          className={`text-xs block ${
-                            entry.nomineeName
-                              ? "font-bold text-slate-900"
-                              : "font-medium text-slate-400"
-                          }`}
-                        >
-                          {entry.nomineeName || "Not added"}
-                        </span>
+
+                      <div className="flex-1 min-w-0 w-full grid grid-cols-1 sm:grid-cols-3 gap-3">
+                        <div>
+                          <span className="text-[11px] text-slate-400 block mb-0.5">Co-Owner Name</span>
+                          <span
+                            className={`text-xs block ${
+                              entry.coOwnerName
+                                ? "font-bold text-slate-900"
+                                : "font-medium text-slate-400"
+                            }`}
+                          >
+                            {entry.coOwnerName || "Not added"}
+                          </span>
+                        </div>
+                        <div>
+                          <span className="text-[11px] text-slate-400 block mb-0.5">Secondary Contact</span>
+                          <span
+                            className={`text-xs block ${
+                              entry.secondaryContact
+                                ? "font-bold text-slate-900"
+                                : "font-medium text-slate-400"
+                            }`}
+                          >
+                            {entry.secondaryContact || "Not added"}
+                          </span>
+                        </div>
+                        <div>
+                          <span className="text-[11px] text-slate-400 block mb-0.5">Nominee Name</span>
+                          <span
+                            className={`text-xs block ${
+                              entry.nomineeName
+                                ? "font-bold text-slate-900"
+                                : "font-medium text-slate-400"
+                            }`}
+                          >
+                            {entry.nomineeName || "Not added"}
+                          </span>
+                        </div>
                       </div>
                     </div>
                   </div>
@@ -1447,203 +1666,6 @@ export function CustomerProfileDetailView({
                 )}
               </div>
             </div>
-
-            {/* Quick Call / Activity Log Composer */}
-            <form
-              onSubmit={handleQuickLogActivity}
-              className="space-y-2.5 pt-3 border-t border-slate-100"
-            >
-              <div className="flex items-center justify-between gap-2 flex-wrap">
-                <span className="text-xs font-bold text-slate-700">
-                  Quick Call / Activity Log
-                </span>
-                <div className="flex items-center gap-1 flex-wrap">
-                  {(["CALL", "WHATSAPP", "EMAIL", "MEETING", "SITE_VISIT", "NOTE"] as const).map(
-                    (type) => (
-                      <button
-                        key={type}
-                        type="button"
-                        onClick={() => setActivityType(type)}
-                        className={`px-2.5 py-1 rounded-lg text-[11px] font-semibold transition cursor-pointer border ${
-                          activityType === type
-                            ? "bg-slate-900 text-white border-slate-900"
-                            : "bg-slate-50 text-slate-600 border-slate-200 hover:bg-slate-100"
-                        }`}
-                      >
-                        {type === "SITE_VISIT"
-                          ? "Site Visit"
-                          : type.charAt(0) + type.slice(1).toLowerCase()}
-                      </button>
-                    )
-                  )}
-                </div>
-              </div>
-
-              {/* Call outcome quick pills */}
-              {activityType === "CALL" && (
-                <div className="flex items-center gap-1.5 flex-wrap">
-                  <span className="text-[11px] text-slate-400 font-medium">Outcome:</span>
-                  {[
-                    "Connected",
-                    "No Answer",
-                    "Busy",
-                    "Callback Requested",
-                    "Payment Promised",
-                  ].map((outcome) => (
-                    <button
-                      key={outcome}
-                      type="button"
-                      onClick={() => setCallOutcome(outcome)}
-                      className={`px-2 py-0.5 rounded-md text-[10px] font-semibold border transition cursor-pointer ${
-                        callOutcome === outcome
-                          ? "bg-emerald-50 text-emerald-700 border-emerald-300"
-                          : "bg-white text-slate-500 border-slate-200 hover:bg-slate-50"
-                      }`}
-                    >
-                      {outcome}
-                    </button>
-                  ))}
-                </div>
-              )}
-
-              <div className="grid grid-cols-1 sm:grid-cols-12 gap-2">
-                <input
-                  type="text"
-                  value={activityNote}
-                  onChange={(e) => setActivityNote(e.target.value)}
-                  placeholder={`Log ${activityType.toLowerCase().replace("_", " ")} summary / next step...`}
-                  className="sm:col-span-6 px-3 py-2 text-xs rounded-xl border border-slate-200 bg-slate-50 focus:bg-white focus:outline-none focus:ring-2 focus:ring-[#3B8CFF]/20 text-slate-800 placeholder:text-slate-400"
-                  required
-                />
-                <input
-                  type="datetime-local"
-                  value={activityFollowUpDate}
-                  onChange={(e) => setActivityFollowUpDate(e.target.value)}
-                  title="Optional: Schedule Next Follow-Up Date"
-                  className="sm:col-span-4 px-2.5 py-2 text-xs rounded-xl border border-slate-200 bg-slate-50 focus:bg-white focus:outline-none focus:ring-2 focus:ring-[#3B8CFF]/20 text-slate-700"
-                />
-                <button
-                  type="submit"
-                  disabled={isLoggingActivity || !activityNote.trim()}
-                  className="sm:col-span-2 px-3 py-2 text-xs font-bold rounded-xl bg-[#3B8CFF] hover:bg-[#2570E8] active:scale-95 text-white transition cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed"
-                >
-                  {isLoggingActivity ? "Syncing..." : "Log"}
-                </button>
-              </div>
-            </form>
-
-            {/* Synced Activity & Follow-Up Timeline */}
-            {(activities.length > 0 || followUpTasks.length > 0) && (
-              <div className="pt-3 border-t border-slate-100 space-y-2.5">
-                <div className="flex items-center gap-1.5">
-                  {[
-                    { key: "ALL", label: `All (${activities.length})` },
-                    {
-                      key: "CALLS",
-                      label: `Calls (${activities.filter((a) => a.type === "CALL" || a.type === "WHATSAPP").length})`,
-                    },
-                    { key: "FOLLOWUPS", label: `Follow-Ups (${pendingFollowUps.length})` },
-                  ].map((tab) => (
-                    <button
-                      key={tab.key}
-                      type="button"
-                      onClick={() => setTimelineTab(tab.key as any)}
-                      className={`px-2.5 py-1 rounded-lg text-[11px] font-semibold transition cursor-pointer ${
-                        timelineTab === tab.key
-                          ? "bg-slate-100 text-slate-900"
-                          : "text-slate-500 hover:text-slate-800"
-                      }`}
-                    >
-                      {tab.label}
-                    </button>
-                  ))}
-                </div>
-
-                <div className="space-y-2 max-h-56 overflow-y-auto pr-1">
-                  {timelineTab === "FOLLOWUPS" ? (
-                    followUpTasks.length === 0 ? (
-                      <p className="text-[11px] text-slate-400 py-2">No follow-ups scheduled.</p>
-                    ) : (
-                      followUpTasks.map((task) => {
-                        const isDone = task.status === "COMPLETED";
-                        return (
-                          <div
-                            key={task.id}
-                            className="flex items-start justify-between gap-2 text-xs p-2.5 rounded-xl bg-slate-50/80 border border-slate-100"
-                          >
-                            <div className="flex items-start gap-2 min-w-0">
-                              <button
-                                type="button"
-                                onClick={() => !isDone && handleCompleteFollowUp(task.id)}
-                                disabled={isDone}
-                                className="mt-0.5 cursor-pointer disabled:cursor-default"
-                                title={isDone ? "Completed" : "Mark Completed"}
-                              >
-                                {isDone ? (
-                                  <CheckCircle2 className="w-4 h-4 text-emerald-500" />
-                                ) : (
-                                  <Circle className="w-4 h-4 text-slate-300 hover:text-emerald-500" />
-                                )}
-                              </button>
-                              <div className="min-w-0">
-                                <p
-                                  className={`font-semibold leading-snug ${
-                                    isDone ? "text-slate-400 line-through" : "text-slate-800"
-                                  }`}
-                                >
-                                  {task.title}
-                                </p>
-                                {task.description && (
-                                  <p className="text-[11px] text-slate-500 mt-0.5 break-words">
-                                    {task.description}
-                                  </p>
-                                )}
-                              </div>
-                            </div>
-                            <span className="text-[10px] font-medium text-slate-400 whitespace-nowrap">
-                              {formatDateTimeShort(task.dueDate)}
-                            </span>
-                          </div>
-                        );
-                      })
-                    )
-                  ) : filteredTimelineActivities.length === 0 ? (
-                    <p className="text-[11px] text-slate-400 py-2">No matching activities yet.</p>
-                  ) : (
-                    filteredTimelineActivities.slice(0, 8).map((act) => (
-                      <div
-                        key={act.id}
-                        className="flex items-start justify-between gap-2 text-xs p-2.5 rounded-xl bg-slate-50/80 border border-slate-100"
-                      >
-                        <div className="flex items-start gap-2 min-w-0">
-                          <span className="mt-0.5 px-1.5 py-0.5 rounded text-[10px] font-bold bg-white border border-slate-200 text-slate-700 flex-shrink-0">
-                            {act.type}
-                          </span>
-                          <div className="min-w-0">
-                            <p className="font-semibold text-slate-800 leading-snug">{act.title}</p>
-                            {act.notes && (
-                              <p className="text-[11px] text-slate-500 mt-0.5 break-words">
-                                {act.notes}
-                              </p>
-                            )}
-                          </div>
-                        </div>
-                        <div className="text-right flex-shrink-0">
-                          <span className="text-[10px] text-slate-400 block whitespace-nowrap">
-                            {formatDateTimeShort(act.createdAt)}
-                          </span>
-                          {act.performedBy?.name && (
-                            <span className="text-[10px] text-slate-500 font-medium block">
-                              {act.performedBy.name}
-                            </span>
-                          )}
-                        </div>
-                      </div>
-                    ))
-                  )}
-                </div>
-              </div>
-            )}
           </div>
 
           {/* 2. Billing Recipients Card */}
@@ -2076,6 +2098,212 @@ export function CustomerProfileDetailView({
               ))}
             </div>
           </div>
+
+          {/* 4. Quick Call / Activity Log Card (Right Column below Post-Sale Checklist) */}
+          <div className="p-5 rounded-2xl bg-white border border-slate-200/90 shadow-2xs space-y-3.5">
+            <div className="flex items-center justify-between gap-2">
+              <div className="flex items-center gap-2 min-w-0">
+                <PhoneCall className="w-4 h-4 text-[#3B8CFF] flex-shrink-0" />
+                <h2 className="text-sm font-bold text-slate-900 font-heading truncate">
+                  Quick Call / Activity Log
+                </h2>
+              </div>
+              <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-slate-100 text-slate-600 flex-shrink-0">
+                {activities.length}
+              </span>
+            </div>
+
+            {/* Composer */}
+            <form onSubmit={handleQuickLogActivity} className="space-y-2.5">
+              {/* Activity Type Pills */}
+              <div className="flex items-center gap-1 flex-wrap">
+                {(["CALL", "WHATSAPP", "EMAIL", "MEETING", "SITE_VISIT", "NOTE"] as const).map(
+                  (type) => (
+                    <button
+                      key={type}
+                      type="button"
+                      onClick={() => setActivityType(type)}
+                      className={`px-2 py-1 rounded-lg text-[10px] font-semibold transition cursor-pointer border ${
+                        activityType === type
+                          ? "bg-slate-900 text-white border-slate-900"
+                          : "bg-slate-50 text-slate-600 border-slate-200 hover:bg-slate-100"
+                      }`}
+                    >
+                      {type === "SITE_VISIT"
+                        ? "Site Visit"
+                        : type.charAt(0) + type.slice(1).toLowerCase()}
+                    </button>
+                  )
+                )}
+              </div>
+
+              {/* Call Outcome Quick Pills */}
+              {activityType === "CALL" && (
+                <div className="flex items-center gap-1 flex-wrap">
+                  <span className="text-[10px] text-slate-400 font-medium mr-0.5">Outcome:</span>
+                  {[
+                    "Connected",
+                    "No Answer",
+                    "Busy",
+                    "Callback Requested",
+                    "Payment Promised",
+                  ].map((outcome) => (
+                    <button
+                      key={outcome}
+                      type="button"
+                      onClick={() => setCallOutcome(outcome)}
+                      className={`px-2 py-0.5 rounded-md text-[10px] font-semibold border transition cursor-pointer ${
+                        callOutcome === outcome
+                          ? "bg-emerald-50 text-emerald-700 border-emerald-300"
+                          : "bg-white text-slate-500 border-slate-200 hover:bg-slate-50"
+                      }`}
+                    >
+                      {outcome}
+                    </button>
+                  ))}
+                </div>
+              )}
+
+              {/* Summary Input */}
+              <input
+                type="text"
+                value={activityNote}
+                onChange={(e) => setActivityNote(e.target.value)}
+                placeholder={`Log ${activityType.toLowerCase().replace("_", " ")} summary / next step...`}
+                className="w-full px-3 py-2 text-xs rounded-xl border border-slate-200 bg-slate-50 focus:bg-white focus:outline-none focus:ring-2 focus:ring-[#3B8CFF]/20 text-slate-800 placeholder:text-slate-400"
+                required
+              />
+
+              {/* Follow-Up Date + Submit Row */}
+              <div className="flex items-center gap-2">
+                <input
+                  type="datetime-local"
+                  value={activityFollowUpDate}
+                  onChange={(e) => setActivityFollowUpDate(e.target.value)}
+                  title="Optional: Schedule Next Follow-Up Date"
+                  className="flex-1 min-w-0 px-2.5 py-2 text-[11px] rounded-xl border border-slate-200 bg-slate-50 focus:bg-white focus:outline-none focus:ring-2 focus:ring-[#3B8CFF]/20 text-slate-700"
+                />
+                <button
+                  type="submit"
+                  disabled={isLoggingActivity || !activityNote.trim()}
+                  className="px-4 py-2 text-xs font-bold rounded-xl bg-[#3B8CFF] hover:bg-[#2570E8] active:scale-95 text-white transition cursor-pointer flex-shrink-0 disabled:opacity-50 disabled:cursor-not-allowed"
+                >
+                  {isLoggingActivity ? "Syncing..." : "Log"}
+                </button>
+              </div>
+            </form>
+
+            {/* Synced Activity & Follow-Up Timeline */}
+            {(activities.length > 0 || followUpTasks.length > 0) && (
+              <div className="pt-3 border-t border-slate-100 space-y-2.5">
+                <div className="flex items-center gap-1 flex-wrap">
+                  {[
+                    { key: "ALL", label: `All (${activities.length})` },
+                    {
+                      key: "CALLS",
+                      label: `Calls (${activities.filter((a) => a.type === "CALL" || a.type === "WHATSAPP").length})`,
+                    },
+                    { key: "FOLLOWUPS", label: `Follow-Ups (${pendingFollowUps.length})` },
+                  ].map((tab) => (
+                    <button
+                      key={tab.key}
+                      type="button"
+                      onClick={() => setTimelineTab(tab.key as any)}
+                      className={`px-2 py-1 rounded-lg text-[11px] font-semibold transition cursor-pointer ${
+                        timelineTab === tab.key
+                          ? "bg-slate-100 text-slate-900"
+                          : "text-slate-500 hover:text-slate-800"
+                      }`}
+                    >
+                      {tab.label}
+                    </button>
+                  ))}
+                </div>
+
+                <div className="space-y-2 max-h-72 overflow-y-auto pr-1">
+                  {timelineTab === "FOLLOWUPS" ? (
+                    followUpTasks.length === 0 ? (
+                      <p className="text-[11px] text-slate-400 py-2">No follow-ups scheduled.</p>
+                    ) : (
+                      followUpTasks.map((task) => {
+                        const isDone = task.status === "COMPLETED";
+                        return (
+                          <div
+                            key={task.id}
+                            className="p-2.5 rounded-xl bg-slate-50/90 border border-slate-100 space-y-1"
+                          >
+                            <div className="flex items-start justify-between gap-2">
+                              <div className="flex items-start gap-2 min-w-0">
+                                <button
+                                  type="button"
+                                  onClick={() => !isDone && handleCompleteFollowUp(task.id)}
+                                  disabled={isDone}
+                                  className="mt-0.5 cursor-pointer disabled:cursor-default flex-shrink-0"
+                                  title={isDone ? "Completed" : "Mark Completed"}
+                                >
+                                  {isDone ? (
+                                    <CheckCircle2 className="w-3.5 h-3.5 text-emerald-500" />
+                                  ) : (
+                                    <Circle className="w-3.5 h-3.5 text-slate-300 hover:text-emerald-500" />
+                                  )}
+                                </button>
+                                <p
+                                  className={`text-xs font-semibold leading-snug break-words ${
+                                    isDone ? "text-slate-400 line-through" : "text-slate-800"
+                                  }`}
+                                >
+                                  {task.title}
+                                </p>
+                              </div>
+                            </div>
+                            {task.description && (
+                              <p className="text-[11px] text-slate-500 pl-5 break-words">
+                                {task.description}
+                              </p>
+                            )}
+                            <span className="text-[10px] font-medium text-slate-400 block pl-5">
+                              {formatDateTimeShort(task.dueDate)}
+                            </span>
+                          </div>
+                        );
+                      })
+                    )
+                  ) : filteredTimelineActivities.length === 0 ? (
+                    <p className="text-[11px] text-slate-400 py-2">No matching activities yet.</p>
+                  ) : (
+                    filteredTimelineActivities.slice(0, 10).map((act) => (
+                      <div
+                        key={act.id}
+                        className="p-2.5 rounded-xl bg-slate-50/90 border border-slate-100 space-y-1"
+                      >
+                        <div className="flex items-center justify-between gap-2">
+                          <span className="px-1.5 py-0.5 rounded text-[9px] font-bold bg-white border border-slate-200 text-slate-700 truncate max-w-[120px]">
+                            {act.type}
+                          </span>
+                          <span className="text-[10px] text-slate-400 whitespace-nowrap">
+                            {formatDateTimeShort(act.createdAt)}
+                          </span>
+                        </div>
+                        <p className="text-xs font-semibold text-slate-800 leading-snug break-words">
+                          {act.title}
+                        </p>
+                        {act.notes && (
+                          <p className="text-[11px] text-slate-500 break-words leading-relaxed">
+                            {act.notes}
+                          </p>
+                        )}
+                        {act.performedBy?.name && (
+                          <span className="text-[10px] text-slate-400 font-medium block">
+                            By {act.performedBy.name}
+                          </span>
+                        )}
+                      </div>
+                    ))
+                  )}
+                </div>
+              </div>
+            )}
+          </div>
         </div>
       </div>
 
@@ -2206,6 +2434,55 @@ export function CustomerProfileDetailView({
               Add joint owner, alternate contact, or nominee details for {customer.name}.
             </p>
             <form onSubmit={handleSaveCoOwnerEntry} className="space-y-3.5">
+              {/* Passport Photo Upload in Modal */}
+              <div className="flex items-center gap-3.5">
+                <label className="block w-[68px] h-[86px] rounded-xl border border-dashed border-slate-300 bg-slate-50 hover:border-emerald-500 overflow-hidden cursor-pointer transition flex-shrink-0">
+                  {modalCoOwnerPhoto ? (
+                    <img
+                      src={modalCoOwnerPhoto}
+                      alt="Co-Owner Preview"
+                      className="w-full h-full object-cover"
+                    />
+                  ) : (
+                    <div className="w-full h-full flex flex-col items-center justify-center text-slate-400 text-center px-1 gap-1">
+                      <Camera className="w-4 h-4" />
+                      <span className="text-[9px] font-semibold leading-tight">Passport Photo</span>
+                    </div>
+                  )}
+                  <input
+                    type="file"
+                    accept="image/*"
+                    className="hidden"
+                    onChange={async (e) => {
+                      const f = e.target.files?.[0];
+                      if (!f) return;
+                      try {
+                        const dataUrl = await resizePassportPhoto(f);
+                        setModalCoOwnerPhoto(dataUrl);
+                      } catch {
+                        showToast("Please upload a valid image file.");
+                      }
+                      e.target.value = "";
+                    }}
+                  />
+                </label>
+                <div className="space-y-1">
+                  <p className="text-xs font-bold text-slate-800">Passport Size Photo</p>
+                  <p className="text-[11px] text-slate-400">
+                    Click the frame to upload (auto-fitted to 35×45mm portrait).
+                  </p>
+                  {modalCoOwnerPhoto && (
+                    <button
+                      type="button"
+                      onClick={() => setModalCoOwnerPhoto("")}
+                      className="text-[11px] font-semibold text-rose-600 hover:underline cursor-pointer"
+                    >
+                      Remove photo
+                    </button>
+                  )}
+                </div>
+              </div>
+
               <div>
                 <label className="block text-xs font-bold text-slate-700 mb-1">Co-Owner Name</label>
                 <input
