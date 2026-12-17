@@ -31,6 +31,8 @@ import {
   UserCheck,
   Camera,
   X,
+  Eye,
+  ExternalLink,
 } from "lucide-react";
 import { formatCurrency, formatDate } from "@/lib/utils";
 import {
@@ -63,6 +65,42 @@ interface ChecklistItem {
   date?: string;
 }
 
+interface UploadedDocRecord {
+  id: string;
+  name: string;
+  fileName: string;
+  fileType?: string;
+  fileDataUrl?: string;
+  uploadedAt: string;
+}
+
+const DOCUMENT_TAGS = [
+  "Allotment Letter",
+  "Agreement to Sale",
+  "Sale Deed",
+  "NOC",
+  "OC / CC",
+  "Possession Letter",
+  "KYC - Aadhaar",
+  "KYC - PAN",
+] as const;
+
+function matchDocumentTag(rawText: string): string | null {
+  const t = rawText.toLowerCase().trim();
+  if (!t) return null;
+  if (t.includes("allotment")) return "Allotment Letter";
+  if (t.includes("agreement") || /\bats\b/.test(t)) return "Agreement to Sale";
+  if (t.includes("sale deed") || /\bdeed\b/.test(t)) return "Sale Deed";
+  if (/\bnoc\b/.test(t) || t.includes("no objection")) return "NOC";
+  if (/\boc\b/.test(t) || /\bcc\b/.test(t) || t.includes("occupancy") || t.includes("completion")) {
+    return "OC / CC";
+  }
+  if (t.includes("possession")) return "Possession Letter";
+  if (t.includes("aadhaar") || t.includes("aadhar")) return "KYC - Aadhaar";
+  if (/\bpan\b/.test(t)) return "KYC - PAN";
+  return null;
+}
+
 interface ActivityLogItem {
   id: string;
   type: string;
@@ -80,6 +118,53 @@ interface FollowUpTaskItem {
   status: string;
   priority?: string;
 }
+
+type PlanUnitType = "SBUA" | "1BHK";
+
+const PAYMENT_PLAN_CONFIGS: Record<
+  PlanUnitType,
+  { label: string; areaSqft: number; ratePerSqft: number; totalPrice: number }
+> = {
+  SBUA: {
+    label: "SBUA (Super Built-Up Area)",
+    areaSqft: 625,
+    ratePerSqft: 8000,
+    totalPrice: 5000000,
+  },
+  "1BHK": {
+    label: "1 BHK",
+    areaSqft: 900,
+    ratePerSqft: 8000,
+    totalPrice: 7200000,
+  },
+};
+
+const AXIO_CLP_STAGES: { index: number; title: string; pct: number }[] = [
+  { index: 1, title: "At the time of Booking", pct: 10 },
+  { index: 2, title: "45 Days from Booking", pct: 5 },
+  { index: 3, title: "At Commencement of work", pct: 5 },
+  { index: 4, title: "On Completion of Foundation work", pct: 5 },
+  { index: 5, title: "On Casting of Stilt Floor roof", pct: 5 },
+  { index: 6, title: "On Casting of 1st Floor roof", pct: 5 },
+  { index: 7, title: "On Casting of 2nd Floor roof", pct: 5 },
+  { index: 8, title: "On Casting of 3rd Floor roof", pct: 5 },
+  { index: 9, title: "On Casting of 4th Floor roof", pct: 5 },
+  { index: 10, title: "On Casting of 5th Floor roof", pct: 5 },
+  { index: 11, title: "On Casting of 6th Floor roof", pct: 5 },
+  { index: 12, title: "On Casting of 7th Floor roof", pct: 5 },
+  { index: 13, title: "On Casting of 8th Floor roof", pct: 5 },
+  { index: 14, title: "On Casting of 9th Floor roof", pct: 5 },
+  { index: 15, title: "On Casting of 10th Floor roof", pct: 2.5 },
+  { index: 16, title: "On Casting of 11th Floor roof", pct: 2.5 },
+  { index: 17, title: "On Casting of 12th Floor roof", pct: 2.5 },
+  { index: 18, title: "On Casting of 13th Floor roof", pct: 2.5 },
+  { index: 19, title: "On Casting of 14th Floor roof", pct: 2.5 },
+  { index: 20, title: "On Casting of 15th Floor roof", pct: 2.5 },
+  { index: 21, title: "On Casting of 16th Floor roof", pct: 2.5 },
+  { index: 22, title: "On Casting of 17th Floor roof", pct: 2.5 },
+  { index: 23, title: "On Casting of 18th Floor roof", pct: 2.5 },
+  { index: 24, title: "On Casting of 19th Floor roof", pct: 2.5 },
+];
 
 interface CoOwnerEntry {
   id: string;
@@ -447,14 +532,11 @@ export function CustomerProfileDetailView({
     },
   ]);
 
-  // Document upload state
-  const [docName, setDocName] = useState("");
-  const [selectedFile, setSelectedFile] = useState<File | null>(null);
-  const [uploadedDocs, setUploadedDocs] = useState<string[]>([
-    "Allotment Letter",
-    "Agreement to Sale",
-  ]);
-  const [uploadSuccess, setUploadSuccess] = useState(false);
+  // Document upload state (persisted per customer)
+  const [uploadedDocs, setUploadedDocs] = useState<UploadedDocRecord[]>([]);
+  const [docObjectUrls, setDocObjectUrls] = useState<Record<string, string>>({});
+  const [viewingDoc, setViewingDoc] = useState<UploadedDocRecord | null>(null);
+  const [deletingDoc, setDeletingDoc] = useState<UploadedDocRecord | null>(null);
 
   // Active Payment Modal / Demand Letter / Email / Edit
   const [payingMilestone, setPayingMilestone] = useState<MilestoneItem | null>(null);
@@ -471,6 +553,11 @@ export function CustomerProfileDetailView({
   const [editMilestoneRaised, setEditMilestoneRaised] = useState(false);
   const [editMilestoneEmailed, setEditMilestoneEmailed] = useState(false);
   const [storageHydrated, setStorageHydrated] = useState(false);
+  const [selectedPlanType, setSelectedPlanType] = useState<PlanUnitType>(() => {
+    const raw = String(initialCustomer?.interestedType || "").toUpperCase();
+    if (raw.includes("1BHK") || raw.includes("1 BHK")) return "1BHK";
+    return "SBUA";
+  });
   const [toastMsg, setToastMsg] = useState("");
 
   // Synced Activity Log & Next Follow-Up State
@@ -493,10 +580,114 @@ export function CustomerProfileDetailView({
   const [timelineTab, setTimelineTab] = useState<"ALL" | "CALLS" | "FOLLOWUPS">("ALL");
 
   const storageKey = `urbangaon_payment_plan_v2_${customer.id}`;
+  const planTypeStorageKey = `urbangaon_payment_plan_type_v1_${customer.id}`;
   const activityStorageKey = `urbangaon_customer_activity_v1_${customer.id}`;
+
+  useEffect(() => {
+    try {
+      const savedPlanType = window.localStorage.getItem(planTypeStorageKey);
+      if (savedPlanType === "SBUA" || savedPlanType === "1BHK") {
+        setSelectedPlanType(savedPlanType);
+      }
+    } catch {
+      // Ignore storage read errors
+    }
+  }, [planTypeStorageKey]);
+
+  const handlePlanTypeChange = (nextType: PlanUnitType) => {
+    const cfg = PAYMENT_PLAN_CONFIGS[nextType];
+    setSelectedPlanType(nextType);
+    try {
+      window.localStorage.setItem(planTypeStorageKey, nextType);
+    } catch {
+      // Ignore storage write errors
+    }
+
+    setMilestones((prev) =>
+      prev.map((m, idx) => {
+        const stageDef = AXIO_CLP_STAGES[idx];
+        const pct = stageDef ? stageDef.pct : totalPlan > 0 ? (m.amount / totalPlan) * 100 : 0;
+        const nextAmount = Math.round((cfg.totalPrice * pct) / 100);
+        const currentPaid = Math.min(nextAmount, m.paidAmount || 0);
+        const remaining = Math.max(0, nextAmount - currentPaid);
+        const nextStatus: MilestoneItem["status"] =
+          nextAmount > 0 && remaining === 0
+            ? "Paid"
+            : currentPaid > 0
+            ? "Partial"
+            : "Unpaid";
+
+        return {
+          ...m,
+          amount: nextAmount,
+          paidAmount: currentPaid > 0 ? currentPaid : undefined,
+          dueAmount: currentPaid > 0 ? remaining : undefined,
+          status: nextStatus,
+        };
+      })
+    );
+
+    setCustomer((prev) => ({
+      ...prev,
+      agreedPrice: cfg.totalPrice,
+      category: cfg.label,
+    }));
+
+    showToast(
+      `Payment plan updated: ${cfg.label} (${formatCurrency(cfg.totalPrice)} · ₹${cfg.ratePerSqft.toLocaleString("en-IN")}/sq.ft.)`
+    );
+  };
   const detailsStorageKey = `urbangaon_customer_details_v1_${customer.id}`;
   const coOwnersStorageKey = `urbangaon_customer_coowners_v1_${customer.id}`;
   const billingStorageKey = `urbangaon_customer_billing_v1_${customer.id}`;
+  const docsStorageKey = `urbangaon_customer_docs_v1_${customer.id}`;
+
+  useEffect(() => {
+    try {
+      const savedDocs = window.localStorage.getItem(docsStorageKey);
+      if (savedDocs) {
+        const parsed = JSON.parse(savedDocs);
+        if (Array.isArray(parsed)) {
+          setUploadedDocs(parsed);
+        }
+      }
+    } catch {
+      // Ignore storage read errors
+    }
+  }, [docsStorageKey]);
+
+  const persistUploadedDocs = (nextDocs: UploadedDocRecord[]) => {
+    setUploadedDocs(nextDocs);
+    try {
+      window.localStorage.setItem(docsStorageKey, JSON.stringify(nextDocs));
+    } catch {
+      // If storage quota is exceeded by large data URLs, persist metadata without binary payload
+      try {
+        const lightDocs = nextDocs.map(({ fileDataUrl: _omit, ...rest }) => rest);
+        window.localStorage.setItem(docsStorageKey, JSON.stringify(lightDocs));
+      } catch {
+        // Ignore storage write errors
+      }
+    }
+  };
+
+  const findDocForTag = (tag: string): UploadedDocRecord | undefined =>
+    uploadedDocs.find((doc) => {
+      const normalizedTag = tag.toLowerCase();
+      if (doc.name.toLowerCase() === normalizedTag) return true;
+      if (matchDocumentTag(doc.name) === tag) return true;
+      if (matchDocumentTag(doc.fileName) === tag) return true;
+      return false;
+    });
+
+  const isDocTagUploaded = (tag: string) => Boolean(findDocForTag(tag));
+
+  const getViewableDocUrl = (doc: UploadedDocRecord | null): string => {
+    if (!doc) return "";
+    return docObjectUrls[doc.id] || doc.fileDataUrl || "";
+  };
+
+  const uploadedTagsCount = DOCUMENT_TAGS.filter((tag) => isDocTagUploaded(tag)).length;
 
   useEffect(() => {
     try {
@@ -1210,15 +1401,76 @@ export function CustomerProfileDetailView({
     showToast(`Milestone "${updatedTitle}" updated!`);
   };
 
-  const handleUploadDoc = (e: React.FormEvent) => {
-    e.preventDefault();
-    if (!docName.trim()) return;
-    setUploadedDocs((prev) => [docName.trim(), ...prev]);
-    setDocName("");
-    setSelectedFile(null);
-    setUploadSuccess(true);
-    showToast("Document uploaded and saved to dossier!");
-    setTimeout(() => setUploadSuccess(false), 3000);
+  const handleDirectTagUpload = (tag: string, file: File | null) => {
+    if (!file) return;
+    if (file.size > 10 * 1024 * 1024) {
+      showToast("File exceeds 10MB limit. Please choose a smaller file.");
+      return;
+    }
+
+    const docId = `doc-${Date.now()}`;
+    const objectUrl = URL.createObjectURL(file);
+    setDocObjectUrls((prev) => ({ ...prev, [docId]: objectUrl }));
+
+    const baseRecord: UploadedDocRecord = {
+      id: docId,
+      name: tag,
+      fileName: file.name,
+      fileType: file.type || (file.name.toLowerCase().endsWith(".pdf") ? "application/pdf" : ""),
+      uploadedAt: new Date().toLocaleDateString("en-GB", {
+        day: "2-digit",
+        month: "short",
+        year: "numeric",
+      }),
+    };
+
+    const nextDocs = [
+      baseRecord,
+      ...uploadedDocs.filter((d) => d.name.toLowerCase() !== tag.toLowerCase()),
+    ];
+    persistUploadedDocs(nextDocs);
+    showToast(`"${tag}" (${file.name}) uploaded!`);
+
+    // Also persist data URL for files <= 2MB so View continues working after page reload
+    if (file.size <= 2 * 1024 * 1024) {
+      const reader = new FileReader();
+      reader.onload = () => {
+        const dataUrl = typeof reader.result === "string" ? reader.result : undefined;
+        if (!dataUrl) return;
+        setUploadedDocs((prev) => {
+          const updated = prev.map((d) =>
+            d.id === docId ? { ...d, fileDataUrl: dataUrl } : d
+          );
+          try {
+            window.localStorage.setItem(docsStorageKey, JSON.stringify(updated));
+          } catch {
+            // Ignore quota errors
+          }
+          return updated;
+        });
+      };
+      reader.readAsDataURL(file);
+    }
+  };
+
+  const handleConfirmDeleteDoc = () => {
+    if (!deletingDoc) return;
+    const { id, name } = deletingDoc;
+    if (docObjectUrls[id]) {
+      URL.revokeObjectURL(docObjectUrls[id]);
+      setDocObjectUrls((prev) => {
+        const copy = { ...prev };
+        delete copy[id];
+        return copy;
+      });
+    }
+    if (viewingDoc?.id === id) {
+      setViewingDoc(null);
+    }
+    const nextDocs = uploadedDocs.filter((d) => d.id !== id);
+    persistUploadedDocs(nextDocs);
+    setDeletingDoc(null);
+    showToast(`"${name}" deleted — marked missing.`);
   };
 
   const handleDeleteMilestone = (id: string) => {
@@ -1741,7 +1993,27 @@ export function CustomerProfileDetailView({
 
           {/* 3. Payment Plan Card */}
           <div className="p-5 rounded-2xl bg-white border border-slate-200/90 shadow-2xs space-y-4">
-            <h2 className="text-sm font-bold text-slate-900 font-heading">Payment Plan</h2>
+            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2.5">
+              <h2 className="text-sm font-bold text-slate-900 font-heading">Payment Plan</h2>
+
+              <div className="flex items-center gap-2">
+                <label
+                  htmlFor="payment-plan-unit-type"
+                  className="text-[11px] font-semibold text-slate-500 whitespace-nowrap"
+                >
+                  Unit Type:
+                </label>
+                <select
+                  id="payment-plan-unit-type"
+                  value={selectedPlanType}
+                  onChange={(e) => handlePlanTypeChange(e.target.value as PlanUnitType)}
+                  className="px-3 py-1.5 text-xs font-bold rounded-xl bg-emerald-50 text-emerald-800 border border-emerald-200 hover:bg-emerald-100/70 focus:outline-none focus:ring-2 focus:ring-emerald-500/30 transition cursor-pointer"
+                >
+                  <option value="SBUA">SBUA (Super Built-Up Area) — ₹50,00,000</option>
+                  <option value="1BHK">1 BHK — ₹72,00,000</option>
+                </select>
+              </div>
+            </div>
 
             {/* Total Plan / Collected / Balance Bar */}
             <div className="grid grid-cols-3 gap-1.5 sm:gap-2 py-2.5 sm:py-3 px-2.5 sm:px-4 rounded-xl bg-slate-50 border border-slate-100 text-center">
@@ -1939,73 +2211,108 @@ export function CustomerProfileDetailView({
 
           {/* 4. Documents Card */}
           <div className="p-5 rounded-2xl bg-white border border-slate-200/90 shadow-2xs space-y-4">
-            <h2 className="text-sm font-bold text-slate-900 font-heading">Documents</h2>
-
-            <form onSubmit={handleUploadDoc} className="space-y-3.5">
+            <div className="flex flex-wrap items-center justify-between gap-2">
               <div>
-                <label className="block text-xs font-bold text-slate-700 mb-1.5">
-                  Document Name
-                </label>
-                <input
-                  type="text"
-                  placeholder="e.g. Allotment Letter"
-                  value={docName}
-                  onChange={(e) => setDocName(e.target.value)}
-                  className="w-full px-3.5 py-2 text-xs rounded-xl border border-slate-200 text-slate-800 placeholder:text-slate-400 focus:outline-none focus:ring-2 focus:ring-[#3B8CFF]/20 bg-slate-50 focus:bg-white"
-                />
+                <h2 className="text-sm font-bold text-slate-900 font-heading">Documents</h2>
+                <p className="text-[11px] text-slate-400 mt-0.5">
+                  Click any document tab below to browse &amp; upload (Max 10MB)
+                </p>
               </div>
+              <div className="flex items-center gap-2 text-[11px] font-semibold">
+                <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-emerald-50 text-emerald-700 border border-emerald-200">
+                  <CheckCircle2 className="w-3 h-3" />
+                  {uploadedTagsCount} Uploaded
+                </span>
+                <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-rose-50 text-rose-700 border border-rose-200">
+                  <AlertCircle className="w-3 h-3" />
+                  {DOCUMENT_TAGS.length - uploadedTagsCount} Missing
+                </span>
+              </div>
+            </div>
 
-              {/* Quick Tag Pills matching screenshot */}
-              <div className="flex items-center gap-1.5 flex-wrap">
-                {[
-                  "Allotment Letter",
-                  "Agreement to Sale",
-                  "Sale Deed",
-                  "NOC",
-                  "OC / CC",
-                  "Possession Letter",
-                  "KYC - Aadhaar",
-                  "KYC - PAN",
-                ].map((tag) => (
-                  <button
+            {/* Direct Click-to-Browse Document Tabs: Green when uploaded, Red when missing */}
+            <div className="flex items-center gap-2 flex-wrap">
+              {DOCUMENT_TAGS.map((tag) => {
+                const uploaded = isDocTagUploaded(tag);
+                return (
+                  <label
                     key={tag}
-                    type="button"
-                    onClick={() => setDocName(tag)}
-                    className="px-2.5 py-1 text-[11px] font-medium bg-slate-50 hover:bg-slate-100 text-slate-700 border border-slate-200 rounded-lg transition cursor-pointer"
+                    title={
+                      uploaded
+                        ? `${tag} — Uploaded (click to replace file)`
+                        : `${tag} — Missing (click to browse & upload)`
+                    }
+                    className={`px-3 py-1.5 text-[11px] font-semibold rounded-xl border transition cursor-pointer inline-flex items-center gap-1.5 select-none active:scale-95 ${
+                      uploaded
+                        ? "bg-emerald-50 hover:bg-emerald-100 text-emerald-700 border-emerald-300"
+                        : "bg-rose-50 hover:bg-rose-100 text-rose-700 border-rose-200"
+                    }`}
                   >
-                    {tag}
-                  </button>
-                ))}
-              </div>
+                    {uploaded ? (
+                      <CheckCircle2 className="w-3.5 h-3.5 text-emerald-600 flex-shrink-0" />
+                    ) : (
+                      <AlertCircle className="w-3.5 h-3.5 text-rose-500 flex-shrink-0" />
+                    )}
+                    <span>{tag}</span>
+                    <input
+                      type="file"
+                      accept=".pdf,image/*,.doc,.docx"
+                      className="hidden"
+                      onChange={(e) => {
+                        handleDirectTagUpload(tag, e.target.files?.[0] || null);
+                        e.target.value = "";
+                      }}
+                    />
+                  </label>
+                );
+              })}
+            </div>
 
-              {/* File Input */}
-              <div>
-                <label className="block text-xs font-bold text-slate-700 mb-1.5">
-                  File (Max 10MB)
-                </label>
-                <label className="inline-flex items-center gap-2 px-3.5 py-2 text-xs font-medium text-slate-700 bg-slate-50 hover:bg-slate-100 border border-slate-200 rounded-xl cursor-pointer transition">
-                  <Upload className="w-3.5 h-3.5 text-slate-500" />
-                  <span>{selectedFile ? selectedFile.name : "Choose file"}</span>
-                  <input
-                    type="file"
-                    className="hidden"
-                    onChange={(e) => setSelectedFile(e.target.files?.[0] || null)}
-                  />
-                </label>
+            {/* Uploaded Documents List */}
+            {uploadedDocs.length > 0 && (
+              <div className="pt-3 border-t border-slate-100 space-y-2">
+                <span className="text-[11px] font-bold uppercase tracking-wider text-slate-400 block">
+                  Uploaded Files ({uploadedDocs.length})
+                </span>
+                <div className="space-y-1.5">
+                  {uploadedDocs.map((doc) => (
+                    <div
+                      key={doc.id}
+                      className="flex items-center justify-between gap-2 px-3 py-2 rounded-xl bg-emerald-50/50 border border-emerald-200/70 text-xs"
+                    >
+                      <div className="flex items-center gap-2 min-w-0">
+                        <FileCheck className="w-4 h-4 text-emerald-600 flex-shrink-0" />
+                        <div className="min-w-0">
+                          <span className="font-bold text-slate-900 block truncate">{doc.name}</span>
+                          <span className="text-[11px] text-slate-500 block truncate">
+                            {doc.fileName} · {doc.uploadedAt}
+                          </span>
+                        </div>
+                      </div>
+                      <div className="flex items-center gap-1.5 flex-shrink-0">
+                        <button
+                          type="button"
+                          onClick={() => setViewingDoc(doc)}
+                          className="px-2.5 py-1 rounded-lg bg-white hover:bg-emerald-50 text-emerald-700 border border-emerald-200 text-[11px] font-bold inline-flex items-center gap-1 transition cursor-pointer"
+                          title={`View ${doc.name}`}
+                        >
+                          <Eye className="w-3 h-3" />
+                          <span>View</span>
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => setDeletingDoc(doc)}
+                          className="p-1.5 rounded-lg text-slate-400 hover:text-rose-600 hover:bg-rose-50 transition cursor-pointer"
+                          title={`Delete ${doc.name}`}
+                        >
+                          <Trash2 className="w-3.5 h-3.5" />
+                        </button>
+                      </div>
+                    </div>
+                  ))}
+                </div>
               </div>
-
-              {/* Upload Button */}
-              <div>
-                <button
-                  type="submit"
-                  disabled={!docName.trim()}
-                  className="px-5 py-2 text-xs font-bold bg-[#7C5CFC] hover:bg-[#6846EB] active:scale-95 text-white rounded-xl shadow-xs transition flex items-center gap-2 cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed"
-                >
-                  <Upload className="w-3.5 h-3.5" />
-                  <span>Upload</span>
-                </button>
-              </div>
-            </form>
+            )}
           </div>
         </div>
 
@@ -2970,6 +3277,149 @@ export function CustomerProfileDetailView({
             },
           }}
         />
+      )}
+
+      {/* View Uploaded Document Modal */}
+      {viewingDoc && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center p-3 sm:p-5 bg-slate-950/70 backdrop-blur-xs overflow-y-auto">
+          <div className="bg-white rounded-2xl w-full max-w-4xl max-h-[90dvh] shadow-2xl border border-slate-200 flex flex-col overflow-hidden animate-in zoom-in-95">
+            <div className="px-4 sm:px-5 py-3.5 border-b border-slate-200 flex items-center justify-between gap-3 bg-slate-50">
+              <div className="min-w-0">
+                <h3 className="text-sm font-bold text-slate-900 truncate">{viewingDoc.name}</h3>
+                <p className="text-[11px] text-slate-500 truncate">
+                  {viewingDoc.fileName} · Uploaded {viewingDoc.uploadedAt}
+                </p>
+              </div>
+              <div className="flex items-center gap-2 flex-shrink-0">
+                {getViewableDocUrl(viewingDoc) && (
+                  <>
+                    <a
+                      href={getViewableDocUrl(viewingDoc)}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className="px-3 py-1.5 text-xs font-semibold rounded-lg bg-white hover:bg-slate-100 text-slate-700 border border-slate-200 inline-flex items-center gap-1.5 transition"
+                    >
+                      <ExternalLink className="w-3.5 h-3.5" />
+                      <span className="hidden sm:inline">Open</span>
+                    </a>
+                    <a
+                      href={getViewableDocUrl(viewingDoc)}
+                      download={viewingDoc.fileName}
+                      className="px-3 py-1.5 text-xs font-bold rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white inline-flex items-center gap-1.5 transition"
+                    >
+                      <Download className="w-3.5 h-3.5" />
+                      <span className="hidden sm:inline">Download</span>
+                    </a>
+                  </>
+                )}
+                <button
+                  type="button"
+                  onClick={() => setViewingDoc(null)}
+                  className="p-1.5 rounded-lg text-slate-400 hover:text-slate-700 hover:bg-slate-200/70 transition cursor-pointer"
+                  aria-label="Close viewer"
+                >
+                  <X className="w-4 h-4" />
+                </button>
+              </div>
+            </div>
+
+            <div className="flex-1 bg-slate-100 min-h-[360px] flex items-center justify-center overflow-auto p-3">
+              {(() => {
+                const url = getViewableDocUrl(viewingDoc);
+                if (!url) {
+                  return (
+                    <div className="text-center p-8 max-w-sm space-y-2">
+                      <FileText className="w-10 h-10 text-slate-400 mx-auto" />
+                      <p className="text-xs font-bold text-slate-700">Preview unavailable for this saved file</p>
+                      <p className="text-[11px] text-slate-500">
+                        Files over 2MB are previewable in the session they are uploaded. Click the{" "}
+                        <strong>{viewingDoc.name}</strong> tab to re-upload and preview.
+                      </p>
+                    </div>
+                  );
+                }
+
+                const isPdf =
+                  viewingDoc.fileType?.includes("pdf") ||
+                  viewingDoc.fileName.toLowerCase().endsWith(".pdf");
+                const isImage =
+                  viewingDoc.fileType?.startsWith("image/") ||
+                  /\.(png|jpe?g|gif|webp|bmp)$/i.test(viewingDoc.fileName);
+
+                if (isPdf) {
+                  return (
+                    <iframe
+                      src={url}
+                      title={viewingDoc.name}
+                      className="w-full h-[70dvh] rounded-xl border border-slate-200 bg-white"
+                    />
+                  );
+                }
+                if (isImage) {
+                  return (
+                    <img
+                      src={url}
+                      alt={viewingDoc.name}
+                      className="max-w-full max-h-[70dvh] rounded-xl shadow-sm object-contain bg-white"
+                    />
+                  );
+                }
+                return (
+                  <div className="text-center p-8 space-y-3">
+                    <FileText className="w-10 h-10 text-slate-400 mx-auto" />
+                    <p className="text-xs font-bold text-slate-800">{viewingDoc.fileName}</p>
+                    <a
+                      href={url}
+                      download={viewingDoc.fileName}
+                      className="inline-flex items-center gap-1.5 px-4 py-2 text-xs font-bold rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white"
+                    >
+                      <Download className="w-3.5 h-3.5" />
+                      <span>Download File</span>
+                    </a>
+                  </div>
+                );
+              })()}
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* Delete Document Confirmation Popup */}
+      {deletingDoc && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center p-3 sm:p-4 bg-slate-950/60 backdrop-blur-xs overflow-y-auto">
+          <div className="bg-white rounded-2xl p-5 sm:p-6 max-w-md w-full shadow-2xl border border-slate-200 animate-in zoom-in-95 space-y-4">
+            <div className="flex items-start gap-3">
+              <div className="w-10 h-10 rounded-xl bg-rose-50 border border-rose-200 flex items-center justify-center flex-shrink-0">
+                <Trash2 className="w-5 h-5 text-rose-600" />
+              </div>
+              <div className="min-w-0">
+                <h3 className="text-sm font-bold text-slate-900">Delete Document?</h3>
+                <p className="text-xs text-slate-500 mt-1 leading-relaxed">
+                  Are you sure you want to delete{" "}
+                  <strong className="text-slate-900">{deletingDoc.name}</strong> (
+                  {deletingDoc.fileName})? This will mark the document tab as missing.
+                </p>
+              </div>
+            </div>
+
+            <div className="flex items-center justify-end gap-2 pt-1">
+              <button
+                type="button"
+                onClick={() => setDeletingDoc(null)}
+                className="px-4 py-2 text-xs font-semibold rounded-xl border border-slate-200 text-slate-600 hover:bg-slate-50 cursor-pointer"
+              >
+                Cancel
+              </button>
+              <button
+                type="button"
+                onClick={handleConfirmDeleteDoc}
+                className="px-4 py-2 text-xs font-bold rounded-xl bg-rose-600 hover:bg-rose-700 text-white shadow-xs cursor-pointer"
+              >
+                Yes, Delete
+              </button>
+            </div>
+          </div>
+        </div>
       )}
 
       {/* Cost Sheet Creator Modal */}
