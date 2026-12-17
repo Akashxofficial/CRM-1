@@ -567,17 +567,10 @@ export function CustomerProfileDetailView({
   const [followUpTasks, setFollowUpTasks] = useState<FollowUpTaskItem[]>(() =>
     Array.isArray(initialCustomer?.tasks) ? initialCustomer.tasks : []
   );
-  const [activityType, setActivityType] = useState<
-    "CALL" | "WHATSAPP" | "EMAIL" | "MEETING" | "SITE_VISIT" | "NOTE"
-  >("CALL");
-  const [callOutcome, setCallOutcome] = useState<string>("Connected");
-  const [activityNote, setActivityNote] = useState("");
-  const [activityFollowUpDate, setActivityFollowUpDate] = useState("");
-  const [isLoggingActivity, setIsLoggingActivity] = useState(false);
   const [isEditingFollowUp, setIsEditingFollowUp] = useState(false);
   const [quickFollowUpInput, setQuickFollowUpInput] = useState("");
   const [isSavingFollowUp, setIsSavingFollowUp] = useState(false);
-  const [timelineTab, setTimelineTab] = useState<"ALL" | "CALLS" | "FOLLOWUPS">("ALL");
+  const [timelineTab, setTimelineTab] = useState<"ALL" | "CALLS" | "SITE_VISITS" | "FOLLOWUPS">("ALL");
 
   const storageKey = `urbangaon_payment_plan_v2_${customer.id}`;
   const planTypeStorageKey = `urbangaon_payment_plan_type_v1_${customer.id}`;
@@ -1034,76 +1027,6 @@ export function CustomerProfileDetailView({
     };
   };
 
-  const handleQuickLogActivity = async (e: React.FormEvent) => {
-    e.preventDefault();
-    const trimmed = activityNote.trim();
-    if (!trimmed) return;
-
-    const titleMap: Record<string, string> = {
-      CALL: `Call Logged · ${callOutcome}`,
-      WHATSAPP: "WhatsApp Follow-Up",
-      EMAIL: "Email Logged",
-      MEETING: "Customer Meeting",
-      SITE_VISIT: "Site Visit Update",
-      NOTE: "Customer Note",
-    };
-
-    setIsLoggingActivity(true);
-    try {
-      const res = await addLeadActivityAction({
-        leadId: customer.id,
-        phone: customer.phone,
-        type: activityType,
-        title: titleMap[activityType] || "Activity Logged",
-        notes: trimmed,
-      });
-
-      const createdActivity: ActivityLogItem = {
-        id: res.activity?.id || `act-${Date.now()}`,
-        type: res.activity?.type || activityType,
-        title: res.activity?.title || titleMap[activityType],
-        notes: res.activity?.notes || trimmed,
-        createdAt: res.activity?.createdAt || new Date().toISOString(),
-        performedBy: (res.activity as any)?.performedBy || { name: "You" },
-      };
-
-      const nextActivities = [createdActivity, ...activities];
-      let nextTasks = followUpTasks;
-
-      if (activityFollowUpDate) {
-        const taskRes = await addLeadTaskAction({
-          leadId: customer.id,
-          phone: customer.phone,
-          title: `Follow-up (${activityType}): ${customer.name}`,
-          description: trimmed,
-          dueDate: activityFollowUpDate,
-          priority: "HIGH",
-        });
-
-        const createdTask: FollowUpTaskItem = {
-          id: taskRes.task?.id || `task-${Date.now()}`,
-          title: taskRes.task?.title || `Follow-up: ${customer.name}`,
-          description: taskRes.task?.description || trimmed,
-          dueDate: taskRes.task?.dueDate || activityFollowUpDate,
-          status: "PENDING",
-          priority: "HIGH",
-        };
-        nextTasks = [createdTask, ...followUpTasks];
-      }
-
-      syncCustomerActivityState(nextActivities, nextTasks);
-      setActivityNote("");
-      setActivityFollowUpDate("");
-      showToast(
-        activityFollowUpDate
-          ? "Activity logged & next follow-up synced to CRM!"
-          : "Activity logged & synced to CRM!"
-      );
-    } finally {
-      setIsLoggingActivity(false);
-    }
-  };
-
   const handleSaveQuickFollowUp = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!quickFollowUpInput) return;
@@ -1149,6 +1072,8 @@ export function CustomerProfileDetailView({
   const filteredTimelineActivities =
     timelineTab === "CALLS"
       ? activities.filter((a) => a.type === "CALL" || a.type === "WHATSAPP")
+      : timelineTab === "SITE_VISITS"
+      ? activities.filter((a) => a.type === "SITE_VISIT")
       : activities;
 
   useEffect(() => {
@@ -2442,95 +2367,23 @@ export function CustomerProfileDetailView({
               </span>
             </div>
 
-            {/* Composer */}
-            <form onSubmit={handleQuickLogActivity} className="space-y-2.5">
-              {/* Activity Type Pills */}
-              <div className="flex items-center gap-1 flex-wrap">
-                {(["CALL", "WHATSAPP", "EMAIL", "MEETING", "SITE_VISIT", "NOTE"] as const).map(
-                  (type) => (
-                    <button
-                      key={type}
-                      type="button"
-                      onClick={() => setActivityType(type)}
-                      className={`px-2 py-1 rounded-lg text-[10px] font-semibold transition cursor-pointer border ${
-                        activityType === type
-                          ? "bg-slate-900 text-white border-slate-900"
-                          : "bg-slate-50 text-slate-600 border-slate-200 hover:bg-slate-100"
-                      }`}
-                    >
-                      {type === "SITE_VISIT"
-                        ? "Site Visit"
-                        : type.charAt(0) + type.slice(1).toLowerCase()}
-                    </button>
-                  )
-                )}
-              </div>
-
-              {/* Call Outcome Quick Pills */}
-              {activityType === "CALL" && (
-                <div className="flex items-center gap-1 flex-wrap">
-                  <span className="text-[10px] text-slate-400 font-medium mr-0.5">Outcome:</span>
-                  {[
-                    "Connected",
-                    "No Answer",
-                    "Busy",
-                    "Callback Requested",
-                    "Payment Promised",
-                  ].map((outcome) => (
-                    <button
-                      key={outcome}
-                      type="button"
-                      onClick={() => setCallOutcome(outcome)}
-                      className={`px-2 py-0.5 rounded-md text-[10px] font-semibold border transition cursor-pointer ${
-                        callOutcome === outcome
-                          ? "bg-emerald-50 text-emerald-700 border-emerald-300"
-                          : "bg-white text-slate-500 border-slate-200 hover:bg-slate-50"
-                      }`}
-                    >
-                      {outcome}
-                    </button>
-                  ))}
-                </div>
-              )}
-
-              {/* Summary Input */}
-              <input
-                type="text"
-                value={activityNote}
-                onChange={(e) => setActivityNote(e.target.value)}
-                placeholder={`Log ${activityType.toLowerCase().replace("_", " ")} summary / next step...`}
-                className="w-full px-3 py-2 text-xs rounded-xl border border-slate-200 bg-slate-50 focus:bg-white focus:outline-none focus:ring-2 focus:ring-[#3B8CFF]/20 text-slate-800 placeholder:text-slate-400"
-                required
-              />
-
-              {/* Follow-Up Date + Submit Row */}
-              <div className="flex items-center gap-2">
-                <input
-                  type="datetime-local"
-                  value={activityFollowUpDate}
-                  onChange={(e) => setActivityFollowUpDate(e.target.value)}
-                  title="Optional: Schedule Next Follow-Up Date"
-                  className="flex-1 min-w-0 px-2.5 py-2 text-[11px] rounded-xl border border-slate-200 bg-slate-50 focus:bg-white focus:outline-none focus:ring-2 focus:ring-[#3B8CFF]/20 text-slate-700"
-                />
-                <button
-                  type="submit"
-                  disabled={isLoggingActivity || !activityNote.trim()}
-                  className="px-4 py-2 text-xs font-bold rounded-xl bg-[#3B8CFF] hover:bg-[#2570E8] active:scale-95 text-white transition cursor-pointer flex-shrink-0 disabled:opacity-50 disabled:cursor-not-allowed"
-                >
-                  {isLoggingActivity ? "Syncing..." : "Log"}
-                </button>
-              </div>
-            </form>
-
             {/* Synced Activity & Follow-Up Timeline */}
-            {(activities.length > 0 || followUpTasks.length > 0) && (
-              <div className="pt-3 border-t border-slate-100 space-y-2.5">
+            {activities.length === 0 && followUpTasks.length === 0 ? (
+              <p className="text-xs text-slate-400 py-4 text-center">
+                No call or activity logs synced yet.
+              </p>
+            ) : (
+              <div className="space-y-2.5">
                 <div className="flex items-center gap-1 flex-wrap">
                   {[
                     { key: "ALL", label: `All (${activities.length})` },
                     {
                       key: "CALLS",
                       label: `Calls (${activities.filter((a) => a.type === "CALL" || a.type === "WHATSAPP").length})`,
+                    },
+                    {
+                      key: "SITE_VISITS",
+                      label: `Site Visits (${activities.filter((a) => a.type === "SITE_VISIT").length})`,
                     },
                     { key: "FOLLOWUPS", label: `Follow-Ups (${pendingFollowUps.length})` },
                   ].map((tab) => (
