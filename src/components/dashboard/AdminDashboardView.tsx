@@ -1,7 +1,15 @@
 "use client";
 
-import { useState, useEffect } from "react";
+import { useState, useEffect, useMemo } from "react";
 import { formatCurrency } from "@/lib/utils";
+import { DEAL_STAGES, DealStageKey, normalizeDealStage } from "@/lib/deal-blueprint";
+import {
+  DealSyncRecord,
+  derivePropertyStatusFromStage,
+  readDealSyncMap,
+  subscribeDealSync,
+} from "@/lib/deal-sync";
+import Link from "next/link";
 import {
   Calendar,
   ChevronDown,
@@ -28,20 +36,113 @@ export function AdminDashboardView({ data }: Props) {
   const [isMounted, setIsMounted] = useState(false);
   const [timeRange, setTimeRange] = useState("Last 6 months");
   const [isTimeDropdownOpen, setIsTimeDropdownOpen] = useState(false);
+  const [dealSyncMap, setDealSyncMap] = useState<Record<string, DealSyncRecord>>({});
 
   useEffect(() => {
     setIsMounted(true);
+    const refreshSync = () => setDealSyncMap(readDealSyncMap());
+    refreshSync();
+    return subscribeDealSync(refreshSync);
   }, []);
 
   const {
-    metrics,
+    metrics: baseMetrics,
     callsMetrics = { callsToday: 0, connectedCalls: 0, connectionRate: 0, staleLeadsCount: 0 },
     funnelStages = [],
+    dealsSummary = [],
     leadSources = [],
     repLeaderboard = [],
     monthlySales = [],
     userName = "Demo",
   } = data;
+
+  // Merge server deals with live Deal Execution stage transitions for real-time Dashboard sync
+  const liveDeals = useMemo(() => {
+    const merged: Array<{
+      id: string;
+      bookingNumber?: string;
+      customerName: string;
+      unitNumber: string;
+      agreementValue: number;
+      baseStage: DealStageKey;
+      stage: DealStageKey;
+    }> = (dealsSummary || []).map((d: any) => {
+      const baseStage = normalizeDealStage(d.status);
+      const override =
+        dealSyncMap[d.id] ||
+        (d.leadId ? Object.values(dealSyncMap).find((r) => r.leadId === d.leadId) : undefined);
+      return {
+        id: d.id,
+        bookingNumber: d.bookingNumber,
+        customerName: d.customerName || "Customer",
+        unitNumber: d.unitNumber || "Unit",
+        agreementValue: Number(d.agreementValue) || 0,
+        baseStage,
+        stage: override ? override.stage : baseStage,
+      };
+    });
+
+    // Include any synced local deals not yet in server summary
+    Object.values(dealSyncMap).forEach((rec) => {
+      if (rec.bookingId.startsWith("lead:")) return;
+      if (!merged.some((m) => m.id === rec.bookingId)) {
+        merged.push({
+          id: rec.bookingId,
+          bookingNumber: rec.bookingNumber,
+          customerName: rec.customerName || "Deal",
+          unitNumber: rec.unitNumber || "Unit",
+          agreementValue: Number(rec.agreementValue) || 0,
+          baseStage: "ALLOTMENT_ISSUED",
+          stage: rec.stage,
+        });
+      }
+    });
+
+    return merged;
+  }, [dealsSummary, dealSyncMap]);
+
+  // Live Dashboard metrics adjusted when deals move to SOLD (Closed Won) or AVAILABLE (Cancelled)
+  const metrics = useMemo(() => {
+    let deltaBooked = 0;
+    let deltaSold = 0;
+    let deltaAvailable = 0;
+
+    liveDeals.forEach((d) => {
+      const baseProp = derivePropertyStatusFromStage(d.baseStage);
+      const liveProp = derivePropertyStatusFromStage(d.stage);
+      if (baseProp === liveProp) return;
+      if (baseProp === "BOOKED") deltaBooked -= 1;
+      if (baseProp === "SOLD") deltaSold -= 1;
+      if (baseProp === "AVAILABLE") deltaAvailable -= 1;
+
+      if (liveProp === "BOOKED") deltaBooked += 1;
+      if (liveProp === "SOLD") deltaSold += 1;
+      if (liveProp === "AVAILABLE") deltaAvailable += 1;
+    });
+
+    const availableUnits = Math.max(0, (baseMetrics.availableUnits || 0) + deltaAvailable);
+    const bookedUnits = Math.max(0, (baseMetrics.bookedUnits || 0) + deltaBooked);
+    const soldUnits = Math.max(0, (baseMetrics.soldUnits || 0) + deltaSold);
+
+    return {
+      ...baseMetrics,
+      availableUnits,
+      bookedUnits,
+      soldUnits,
+      openUnitsCount: availableUnits + (baseMetrics.heldUnits || 0),
+    };
+  }, [baseMetrics, liveDeals]);
+
+  const dealStageCounts = useMemo(() => {
+    return DEAL_STAGES.map((st) => {
+      const items = liveDeals.filter((d) => d.stage === st.key);
+      return {
+        ...st,
+        count: items.length,
+        totalValue: items.reduce((sum, d) => sum + d.agreementValue, 0),
+      };
+    });
+  }, [liveDeals]);
 
   const timeRangeOptions = [
     "Today",
@@ -306,8 +407,52 @@ export function AdminDashboardView({ data }: Props) {
           </div>
 
           <p className="text-[11px] text-slate-400 mt-4 pt-3 border-t border-slate-100">
-            Live absorption across all active towers & project inventories.
+            Live absorption synced in real time with Deal Execution stages across all towers.
           </p>
+        </div>
+      </div>
+
+      {/* SECTION 4B: LIVE DEAL EXECUTION PIPELINE (Synced with Deal & Customer Modules) */}
+      <div className="p-5 sm:p-6 rounded-2xl bg-white border border-slate-200/90 shadow-2xs space-y-4">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <div>
+            <h2 className="text-sm font-bold text-slate-900 font-heading">
+              Deal Execution Pipeline
+            </h2>
+            <p className="text-[11px] text-slate-400 mt-0.5">
+              Post-booking stages synced live with Deals &amp; Customer profiles
+            </p>
+          </div>
+          <Link
+            href="/bookings"
+            className="text-xs font-semibold text-[#3B8CFF] hover:text-[#2570E8] transition"
+          >
+            Open Deal Pipeline →
+          </Link>
+        </div>
+
+        <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-5 gap-2.5">
+          {dealStageCounts.map((st) => (
+            <Link
+              key={st.key}
+              href="/bookings"
+              className={`p-3 rounded-xl border transition hover:shadow-xs flex flex-col justify-between gap-1.5 ${
+                st.count > 0
+                  ? st.badgeClass
+                  : "bg-[#F8FAFC] border-slate-200/70 text-slate-500"
+              }`}
+            >
+              <div className="flex items-center justify-between gap-1">
+                <span className="text-[11px] font-bold truncate">
+                  {st.order}. {st.shortLabel}
+                </span>
+                <span className="text-xs font-extrabold">{st.count}</span>
+              </div>
+              <div className="text-[10px] font-semibold opacity-80 truncate">
+                {st.totalValue > 0 ? formatCurrency(st.totalValue) : "₹0"}
+              </div>
+            </Link>
+          ))}
         </div>
       </div>
 

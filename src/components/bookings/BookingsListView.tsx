@@ -26,6 +26,11 @@ import {
   getNextProgressionStage,
   normalizeDealStage,
 } from "@/lib/deal-blueprint";
+import {
+  readDealSyncMap,
+  subscribeDealSync,
+  writeDealSyncRecord,
+} from "@/lib/deal-sync";
 import Link from "next/link";
 import { BookingConversionWizard } from "./BookingConversionWizard";
 
@@ -59,17 +64,16 @@ export function BookingsListView({
   const [isPending, startTransition] = useTransition();
 
   useEffect(() => {
-    try {
-      const saved = window.localStorage.getItem("urbangaon_deal_stages_v1");
-      if (saved) {
-        const parsed = JSON.parse(saved);
-        if (parsed && typeof parsed === "object") {
-          setStageOverrides(parsed);
-        }
-      }
-    } catch {
-      // Ignore storage read errors
-    }
+    const syncFromStore = () => {
+      const map = readDealSyncMap();
+      const next: Record<string, DealStageKey> = {};
+      Object.entries(map).forEach(([key, rec]) => {
+        next[key] = rec.stage;
+      });
+      setStageOverrides(next);
+    };
+    syncFromStore();
+    return subscribeDealSync(syncFromStore);
   }, []);
 
   const showToast = (msg: string) => {
@@ -78,17 +82,23 @@ export function BookingsListView({
   };
 
   const getBookingStage = (b: any): DealStageKey =>
-    stageOverrides[b.id] || normalizeDealStage(b.status);
+    stageOverrides[b.id] ||
+    (b.leadId ? stageOverrides[`lead:${b.leadId}`] : undefined) ||
+    normalizeDealStage(b.status);
 
   const handleStageChange = (booking: any, nextStage: DealStageKey) => {
     const meta = getDealStageMeta(nextStage);
     const nextOverrides = { ...stageOverrides, [booking.id]: nextStage };
     setStageOverrides(nextOverrides);
-    try {
-      window.localStorage.setItem("urbangaon_deal_stages_v1", JSON.stringify(nextOverrides));
-    } catch {
-      // Ignore storage write errors
-    }
+    writeDealSyncRecord({
+      bookingId: booking.id,
+      leadId: booking.leadId || booking.lead?.id,
+      bookingNumber: booking.bookingNumber,
+      customerName: booking.lead?.name,
+      unitNumber: booking.unit?.unitNumber,
+      agreementValue: Number(booking.agreementValue) || 0,
+      stage: nextStage,
+    });
 
     startTransition(async () => {
       await updateDealStageAction(booking.id, nextStage);

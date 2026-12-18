@@ -46,6 +46,18 @@ import {
   getDealStageMeta,
   normalizeDealStage,
 } from "@/lib/deal-blueprint";
+import {
+  findSyncedDealRecord,
+  subscribeDealSync,
+  writeDealSyncRecord,
+} from "@/lib/deal-sync";
+import {
+  AxioCostSheetBreakdown,
+  calculateAxioCostSheet,
+  getAxioUnitByNumber,
+  getAxioUnitsForFloor,
+} from "@/lib/axio-area-statement";
+import { AxioCostSheetModal } from "./AxioCostSheetModal";
 import { RecordPaymentModal } from "@/components/payments/RecordPaymentModal";
 import { PrintableDemandLetter } from "@/components/payments/PrintableDemandLetter";
 import { PrintableReceipt } from "@/components/payments/PrintableReceipt";
@@ -127,6 +139,8 @@ interface FollowUpTaskItem {
 
 type PlanUnitType = "SBUA" | "1BHK";
 
+const DEFAULT_TOTAL_PLAN_PRICE = 6150000;
+
 const PAYMENT_PLAN_CONFIGS: Record<
   PlanUnitType,
   { label: string; areaSqft: number; ratePerSqft: number; totalPrice: number }
@@ -140,8 +154,8 @@ const PAYMENT_PLAN_CONFIGS: Record<
   "1BHK": {
     label: "1 BHK",
     areaSqft: 900,
-    ratePerSqft: 8000,
-    totalPrice: 7200000,
+    ratePerSqft: Math.round(DEFAULT_TOTAL_PLAN_PRICE / 900),
+    totalPrice: DEFAULT_TOTAL_PLAN_PRICE,
   },
 };
 
@@ -245,7 +259,7 @@ export function CustomerProfileDetailView({
     project: initialCustomer?.project?.name || "Vastu CRM",
     unit: initialCustomer?.interestedUnit?.unitNumber || "Plot 7",
     category: initialCustomer?.interestedType || "Plot",
-    agreedPrice: initialCustomer?.budgetMax || 5000000,
+    agreedPrice: DEFAULT_TOTAL_PLAN_PRICE,
     billingEmail: initialCustomer?.email || "pratik291190@gmail.com",
     correspondenceAddress: (() => {
       if (initialCustomer?.correspondenceAddress) return initialCustomer.correspondenceAddress;
@@ -263,6 +277,12 @@ export function CustomerProfileDetailView({
   const [isEditingBilling, setIsEditingBilling] = useState(false);
   const [isAddingMilestone, setIsAddingMilestone] = useState(false);
   const [isCostSheetModalOpen, setIsCostSheetModalOpen] = useState(false);
+  const [axioCostSheet, setAxioCostSheet] = useState<AxioCostSheetBreakdown>(() => {
+    const matched =
+      getAxioUnitByNumber(initialCustomer?.interestedUnit?.unitNumber || "0101") ||
+      getAxioUnitsForFloor(1)[0];
+    return calculateAxioCostSheet(matched);
+  });
   const [isCoOwnerModalOpen, setIsCoOwnerModalOpen] = useState(false);
   const [editingCoOwnerId, setEditingCoOwnerId] = useState<string | null>(null);
   const [coOwnerEntries, setCoOwnerEntries] = useState<CoOwnerEntry[]>(() => {
@@ -306,205 +326,35 @@ export function CustomerProfileDetailView({
     customer.permanentAddress
   );
 
-  // Payment Plan Milestones (UrbanGaon Axio Construction Linked Plan)
-  const [milestones, setMilestones] = useState<MilestoneItem[]>([
-    {
-      id: "m-1",
-      index: 1,
-      title: "At the time of Booking",
-      status: "Partial",
-      amount: 1000000,
-      paidAmount: 50000,
-      dueAmount: 950000,
-      dueDate: "24 Aug 2026",
-      raised: true,
-      emailed: true,
-    },
-    {
-      id: "m-2",
-      index: 2,
-      title: "45 Days from Booking",
-      status: "Unpaid",
-      amount: 500000,
-      raised: false,
-    },
-    {
-      id: "m-3",
-      index: 3,
-      title: "At Commencement of work",
-      status: "Unpaid",
-      amount: 500000,
-      raised: false,
-    },
-    {
-      id: "m-4",
-      index: 4,
-      title: "On Completion of Foundation work",
-      status: "Unpaid",
-      amount: 500000,
-      raised: false,
-    },
-    {
-      id: "m-5",
-      index: 5,
-      title: "On Casting of Stilt Floor roof",
-      status: "Unpaid",
-      amount: 500000,
-      raised: false,
-    },
-    {
-      id: "m-6",
-      index: 6,
-      title: "On Casting of 1st Floor roof",
-      status: "Unpaid",
-      amount: 500000,
-      raised: false,
-    },
-    {
-      id: "m-7",
-      index: 7,
-      title: "On Casting of 2nd Floor roof",
-      status: "Unpaid",
-      amount: 500000,
-      raised: false,
-    },
-    {
-      id: "m-8",
-      index: 8,
-      title: "On Casting of 3rd Floor roof",
-      status: "Unpaid",
-      amount: 500000,
-      raised: false,
-    },
-    {
-      id: "m-9",
-      index: 9,
-      title: "On Casting of 4th Floor roof",
-      status: "Unpaid",
-      amount: 500000,
-      raised: false,
-    },
-    {
-      id: "m-10",
-      index: 10,
-      title: "On Casting of 5th Floor roof",
-      status: "Unpaid",
-      amount: 500000,
-      raised: false,
-    },
-    {
-      id: "m-11",
-      index: 11,
-      title: "On Casting of 6th Floor roof",
-      status: "Unpaid",
-      amount: 500000,
-      raised: false,
-    },
-    {
-      id: "m-12",
-      index: 12,
-      title: "On Casting of 7th Floor roof",
-      status: "Unpaid",
-      amount: 500000,
-      raised: false,
-    },
-    {
-      id: "m-13",
-      index: 13,
-      title: "On Casting of 8th Floor roof",
-      status: "Unpaid",
-      amount: 500000,
-      raised: false,
-    },
-    {
-      id: "m-14",
-      index: 14,
-      title: "On Casting of 9th Floor roof",
-      status: "Unpaid",
-      amount: 500000,
-      raised: false,
-    },
-    {
-      id: "m-15",
-      index: 15,
-      title: "On Casting of 10th Floor roof",
-      status: "Unpaid",
-      amount: 250000,
-      raised: false,
-    },
-    {
-      id: "m-16",
-      index: 16,
-      title: "On Casting of 11th Floor roof",
-      status: "Unpaid",
-      amount: 250000,
-      raised: false,
-    },
-    {
-      id: "m-17",
-      index: 17,
-      title: "On Casting of 12th Floor roof",
-      status: "Unpaid",
-      amount: 250000,
-      raised: false,
-    },
-    {
-      id: "m-18",
-      index: 18,
-      title: "On Casting of 13th Floor roof",
-      status: "Unpaid",
-      amount: 250000,
-      raised: false,
-    },
-    {
-      id: "m-19",
-      index: 19,
-      title: "On Casting of 14th Floor roof",
-      status: "Unpaid",
-      amount: 250000,
-      raised: false,
-    },
-    {
-      id: "m-20",
-      index: 20,
-      title: "On Casting of 15th Floor roof",
-      status: "Unpaid",
-      amount: 250000,
-      raised: false,
-    },
-    {
-      id: "m-21",
-      index: 21,
-      title: "On Casting of 16th Floor roof",
-      status: "Unpaid",
-      amount: 250000,
-      raised: false,
-    },
-    {
-      id: "m-22",
-      index: 22,
-      title: "On Casting of 17th Floor roof",
-      status: "Unpaid",
-      amount: 250000,
-      raised: false,
-    },
-    {
-      id: "m-23",
-      index: 23,
-      title: "On Casting of 18th Floor roof",
-      status: "Unpaid",
-      amount: 250000,
-      raised: false,
-    },
-    {
-      id: "m-24",
-      index: 24,
-      title: "On Casting of 19th Floor roof",
-      status: "Unpaid",
-      amount: 250000,
-      raised: false,
-    },
-  ]);
+  // Payment Plan Milestones (UrbanGaon Axio Construction Linked Plan — synced to ₹61,50,000)
+  const [milestones, setMilestones] = useState<MilestoneItem[]>(() =>
+    AXIO_CLP_STAGES.map((stage) => {
+      const amount = Math.round((DEFAULT_TOTAL_PLAN_PRICE * stage.pct) / 100);
+      if (stage.index === 1) {
+        const initialPaid = 50000;
+        return {
+          id: `m-${stage.index}`,
+          index: stage.index,
+          title: stage.title,
+          status: "Partial" as const,
+          amount,
+          paidAmount: initialPaid,
+          dueAmount: Math.max(0, amount - initialPaid),
+          dueDate: "24 Aug 2026",
+          raised: true,
+          emailed: true,
+        };
+      }
+      return {
+        id: `m-${stage.index}`,
+        index: stage.index,
+        title: stage.title,
+        status: "Unpaid" as const,
+        amount,
+        raised: false,
+      };
+    })
+  );
 
   // Post Sale Checklist (Exact data from screenshot)
   const [checklist, setChecklist] = useState<ChecklistItem[]>([
@@ -561,8 +411,8 @@ export function CustomerProfileDetailView({
   const [storageHydrated, setStorageHydrated] = useState(false);
   const [selectedPlanType, setSelectedPlanType] = useState<PlanUnitType>(() => {
     const raw = String(initialCustomer?.interestedType || "").toUpperCase();
-    if (raw.includes("1BHK") || raw.includes("1 BHK")) return "1BHK";
-    return "SBUA";
+    if (raw.includes("SBUA")) return "SBUA";
+    return "1BHK";
   });
   const [customerDealStage, setCustomerDealStage] = useState<DealStageKey>(() =>
     normalizeDealStage(initialCustomer?.booking?.status || initialCustomer?.status)
@@ -581,9 +431,77 @@ export function CustomerProfileDetailView({
   const [isSavingFollowUp, setIsSavingFollowUp] = useState(false);
   const [timelineTab, setTimelineTab] = useState<"ALL" | "CALLS" | "SITE_VISITS" | "FOLLOWUPS">("ALL");
 
-  const storageKey = `urbangaon_payment_plan_v2_${customer.id}`;
-  const planTypeStorageKey = `urbangaon_payment_plan_type_v1_${customer.id}`;
+  const storageKey = `urbangaon_payment_plan_v3_${customer.id}`;
+  const planTypeStorageKey = `urbangaon_payment_plan_type_v2_${customer.id}`;
+  const costSheetStorageKey = `urbangaon_axio_cost_sheet_v1_${customer.id}`;
   const activityStorageKey = `urbangaon_customer_activity_v1_${customer.id}`;
+
+  useEffect(() => {
+    try {
+      const savedSheet = window.localStorage.getItem(costSheetStorageKey);
+      if (savedSheet) {
+        const parsed = JSON.parse(savedSheet) as AxioCostSheetBreakdown;
+        if (parsed?.unit?.unitNumber) {
+          setAxioCostSheet(calculateAxioCostSheet(parsed.unit));
+        }
+      }
+    } catch {
+      // Ignore storage read errors
+    }
+  }, [costSheetStorageKey]);
+
+  const handleApplyAxioCostSheet = (breakdown: AxioCostSheetBreakdown) => {
+    setAxioCostSheet(breakdown);
+    try {
+      window.localStorage.setItem(costSheetStorageKey, JSON.stringify(breakdown));
+    } catch {
+      // Ignore storage write errors
+    }
+
+    const nextPlanType: PlanUnitType = breakdown.unit.category === "STUDIO" ? "SBUA" : "1BHK";
+    setSelectedPlanType(nextPlanType);
+    try {
+      window.localStorage.setItem(planTypeStorageKey, nextPlanType);
+    } catch {
+      // Ignore storage write errors
+    }
+
+    // Recalculate all 24 CLP milestones from the exact Agreement Value (BV + PLC)
+    setMilestones((prev) =>
+      prev.map((m, idx) => {
+        const stageDef = AXIO_CLP_STAGES[idx];
+        const pct = stageDef ? stageDef.pct : totalPlan > 0 ? (m.amount / totalPlan) * 100 : 0;
+        const nextAmount = Math.round((breakdown.agreementValue * pct) / 100);
+        const currentPaid = Math.min(nextAmount, m.paidAmount || 0);
+        const remaining = Math.max(0, nextAmount - currentPaid);
+        const nextStatus: MilestoneItem["status"] =
+          nextAmount > 0 && remaining === 0
+            ? "Paid"
+            : currentPaid > 0
+            ? "Partial"
+            : "Unpaid";
+
+        return {
+          ...m,
+          amount: nextAmount,
+          paidAmount: currentPaid > 0 ? currentPaid : undefined,
+          dueAmount: currentPaid > 0 ? remaining : undefined,
+          status: nextStatus,
+        };
+      })
+    );
+
+    setCustomer((prev) => ({
+      ...prev,
+      unit: `${breakdown.unit.unitNumber} (${breakdown.unit.unitName})`,
+      category: `${breakdown.unit.category} · ${breakdown.unit.unitType}`,
+      agreedPrice: breakdown.agreementValue,
+    }));
+
+    showToast(
+      `Synced Unit ${breakdown.unit.unitNumber} · Agreement ${formatCurrency(breakdown.agreementValue)} · Grand Total ${formatCurrency(breakdown.grandTotal)}`
+    );
+  };
 
   useEffect(() => {
     try {
@@ -646,25 +564,47 @@ export function CustomerProfileDetailView({
   const dealStageStorageKey = `urbangaon_customer_deal_stage_v1_${customer.id}`;
 
   useEffect(() => {
-    try {
-      const savedStage = window.localStorage.getItem(dealStageStorageKey);
-      if (savedStage) {
-        setCustomerDealStage(normalizeDealStage(savedStage));
+    const syncStage = () => {
+      try {
+        const bookingId = initialCustomer?.booking?.id || initialCustomer?.bookings?.[0]?.id;
+        const synced = findSyncedDealRecord(bookingId, customer.id);
+        if (synced?.stage) {
+          setCustomerDealStage(normalizeDealStage(synced.stage));
+          return;
+        }
+        const savedStage = window.localStorage.getItem(dealStageStorageKey);
+        if (savedStage) {
+          setCustomerDealStage(normalizeDealStage(savedStage));
+        }
+      } catch {
+        // Ignore storage read errors
       }
-    } catch {
-      // Ignore storage read errors
-    }
-  }, [dealStageStorageKey]);
+    };
+    syncStage();
+    return subscribeDealSync(syncStage);
+  }, [dealStageStorageKey, customer.id, initialCustomer?.booking?.id, initialCustomer?.bookings]);
 
   const handleCustomerDealStageChange = (nextStage: DealStageKey) => {
     const meta = getDealStageMeta(nextStage);
     setCustomerDealStage(nextStage);
+    const bookingId =
+      initialCustomer?.booking?.id ||
+      initialCustomer?.bookings?.[0]?.id ||
+      `lead:${customer.id}`;
     try {
       window.localStorage.setItem(dealStageStorageKey, nextStage);
     } catch {
       // Ignore storage write errors
     }
-    showToast(`Deal Stage → ${meta.label} (${meta.automationAction})`);
+    writeDealSyncRecord({
+      bookingId,
+      leadId: customer.id,
+      customerName: customer.name,
+      unitNumber: customer.unit,
+      agreementValue: Number(customer.agreedPrice) || 0,
+      stage: nextStage,
+    });
+    showToast(`Deal Stage → ${meta.label} (Synced with Deals & Dashboard)`);
   };
 
   useEffect(() => {
@@ -1966,29 +1906,29 @@ export function CustomerProfileDetailView({
                   onChange={(e) => handlePlanTypeChange(e.target.value as PlanUnitType)}
                   className="px-3 py-1.5 text-xs font-bold rounded-xl bg-emerald-50 text-emerald-800 border border-emerald-200 hover:bg-emerald-100/70 focus:outline-none focus:ring-2 focus:ring-emerald-500/30 transition cursor-pointer"
                 >
+                  <option value="1BHK">1 BHK — ₹61,50,000</option>
                   <option value="SBUA">SBUA (Super Built-Up Area) — ₹50,00,000</option>
-                  <option value="1BHK">1 BHK — ₹72,00,000</option>
                 </select>
               </div>
             </div>
 
             {/* Total Plan / Collected / Balance Bar */}
-            <div className="grid grid-cols-3 gap-1.5 sm:gap-2 py-2.5 sm:py-3 px-2.5 sm:px-4 rounded-xl bg-slate-50 border border-slate-100 text-center">
+            <div className="grid grid-cols-3 gap-1.5 sm:gap-2 py-3 px-3 sm:px-4 rounded-xl bg-gradient-to-r from-slate-50 via-white to-slate-50 border border-slate-200/80 text-center tabular-nums">
               <div className="min-w-0">
-                <span className="text-[10px] sm:text-[11px] text-slate-500 font-medium block truncate">Total Plan</span>
-                <span className="text-xs sm:text-sm md:text-base font-black text-slate-900 block mt-0.5 truncate">
+                <span className="text-[10px] sm:text-[11px] text-slate-500 font-semibold block truncate">Total Plan</span>
+                <span className="text-xs sm:text-sm md:text-base font-extrabold text-slate-900 font-heading block mt-0.5 truncate">
                   {formatCurrency(totalPlan)}
                 </span>
               </div>
               <div className="min-w-0">
-                <span className="text-[10px] sm:text-[11px] text-slate-500 font-medium block truncate">Collected</span>
-                <span className="text-xs sm:text-sm md:text-base font-black text-emerald-600 block mt-0.5 truncate">
+                <span className="text-[10px] sm:text-[11px] text-slate-500 font-semibold block truncate">Collected</span>
+                <span className="text-xs sm:text-sm md:text-base font-extrabold text-emerald-600 font-heading block mt-0.5 truncate">
                   {formatCurrency(totalCollected)}
                 </span>
               </div>
               <div className="min-w-0">
-                <span className="text-[10px] sm:text-[11px] text-slate-500 font-medium block truncate">Balance</span>
-                <span className="text-xs sm:text-sm md:text-base font-black text-rose-600 block mt-0.5 truncate">
+                <span className="text-[10px] sm:text-[11px] text-slate-500 font-semibold block truncate">Balance</span>
+                <span className="text-xs sm:text-sm md:text-base font-extrabold text-rose-600 font-heading block mt-0.5 truncate">
                   {formatCurrency(totalBalance)}
                 </span>
               </div>
@@ -2029,7 +1969,9 @@ export function CustomerProfileDetailView({
 
                       {/* Financial info line */}
                       <div className="text-[11px] text-slate-500 mt-1 flex items-center gap-1.5 flex-wrap">
-                        <span>{formatCurrency(m.amount)}</span>
+                        <span className="font-semibold text-slate-700">
+                          {formatCurrency(m.amount)} ({AXIO_CLP_STAGES[m.index - 1]?.pct ?? Math.round((m.amount / (totalPlan || 1)) * 1000) / 10}%)
+                        </span>
                         {(m.paidAmount ?? 0) > 0 && (
                           <>
                             <span>•</span>
@@ -2291,7 +2233,7 @@ export function CustomerProfileDetailView({
               <div className="flex items-center justify-between text-slate-600">
                 <span className="text-slate-400">Final Price</span>
                 <span className="font-bold text-slate-900">
-                  {formatCurrency(customer.agreedPrice)}
+                  {formatCurrency(totalPlan)}
                 </span>
               </div>
               <div className="pt-2.5 mt-2.5 border-t border-slate-100 space-y-1.5">
@@ -2323,40 +2265,104 @@ export function CustomerProfileDetailView({
             </div>
           </div>
 
-          {/* 2. Unit & Cost Sheet Card */}
-          <div className="p-5 rounded-2xl bg-white border border-slate-200/90 shadow-2xs space-y-3">
-            <div className="flex items-center justify-between">
-              <h2 className="text-sm font-bold text-slate-900 font-heading">Unit & Cost Sheet</h2>
+          {/* 2. Unit & Cost Sheet Card (Synced with Area_Statement_Axio.xlsx) */}
+          <div className="p-5 rounded-2xl bg-white border border-slate-200/90 shadow-2xs space-y-3.5">
+            <div className="flex items-center justify-between gap-2">
+              <div>
+                <h2 className="text-sm font-bold text-slate-900 font-heading">Unit &amp; Cost Sheet</h2>
+                <span className="text-[10px] font-semibold text-emerald-600">
+                  Synced · Axio Area Statement
+                </span>
+              </div>
               <button
                 type="button"
                 onClick={() => setIsCostSheetModalOpen(true)}
-                className="text-xs font-semibold text-[#3B8CFF] hover:text-[#2570E8] flex items-center gap-1 cursor-pointer"
+                className="px-2.5 py-1 text-[11px] font-bold rounded-lg bg-blue-50 hover:bg-blue-100 text-[#3B8CFF] border border-blue-200/70 flex items-center gap-1 transition cursor-pointer"
               >
-                <FileText className="w-3.5 h-3.5" />
-                <span>Create</span>
+                <FileText className="w-3 h-3" />
+                <span>Select / View</span>
               </button>
             </div>
 
-            <div className="space-y-2 text-xs">
-              <div className="flex items-center justify-between text-slate-600">
+            {/* Sorted Unit Summary */}
+            <div className="space-y-1.5 text-xs">
+              <div className="flex items-center justify-between gap-2">
                 <span className="text-slate-400">Unit</span>
-                <span className="font-bold text-slate-900">{customer.unit}</span>
-              </div>
-              <div className="flex items-center justify-between text-slate-600">
-                <span className="text-slate-400">Type</span>
-                <span className="font-bold text-slate-900">{customer.category}</span>
-              </div>
-              <div className="flex items-center justify-between text-slate-600">
-                <span className="text-slate-400">Agreed Price</span>
-                <span className="font-bold text-slate-900">
-                  {formatCurrency(customer.agreedPrice)}
+                <span className="font-bold text-slate-900 text-right">
+                  {axioCostSheet.unit.unitNumber} · {axioCostSheet.unit.unitName}
                 </span>
+              </div>
+              <div className="flex items-center justify-between gap-2">
+                <span className="text-slate-400">Floor &amp; Type</span>
+                <span className="font-bold text-slate-900 text-right">
+                  Floor {axioCostSheet.unit.floor} · {axioCostSheet.unit.category} ({axioCostSheet.unit.unitType})
+                </span>
+              </div>
+              {axioCostSheet.unit.isCornerPlc && (
+                <div className="flex items-center justify-between gap-2">
+                  <span className="text-slate-400">PLC Tag</span>
+                  <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-amber-50 text-amber-700 border border-amber-200">
+                    Corner Flat (+2.5% PLC)
+                  </span>
+                </div>
+              )}
+            </div>
+
+            {/* Compact Area Statement Grid */}
+            <div className="grid grid-cols-2 gap-1.5 pt-2 border-t border-slate-100 text-[11px]">
+              <div className="px-2.5 py-1.5 rounded-lg bg-slate-50 border border-slate-100 flex items-center justify-between">
+                <span className="text-slate-400">Carpet</span>
+                <span className="font-bold text-slate-800">{axioCostSheet.unit.carpetSqft} ft²</span>
+              </div>
+              <div className="px-2.5 py-1.5 rounded-lg bg-slate-50 border border-slate-100 flex items-center justify-between">
+                <span className="text-slate-400">BUA</span>
+                <span className="font-bold text-slate-800">{axioCostSheet.unit.buaSqft} ft²</span>
+              </div>
+              <div className="px-2.5 py-1.5 rounded-lg bg-emerald-50/70 border border-emerald-100 flex items-center justify-between">
+                <span className="text-emerald-700 font-medium">SBUA</span>
+                <span className="font-bold text-emerald-900">{axioCostSheet.unit.sbuaSqft} ft²</span>
+              </div>
+              <div className="px-2.5 py-1.5 rounded-lg bg-slate-50 border border-slate-100 flex items-center justify-between">
+                <span className="text-slate-400">Balcony</span>
+                <span className="font-bold text-slate-800">{axioCostSheet.unit.balconySqft} ft²</span>
               </div>
             </div>
 
-            <p className="text-[11px] text-amber-600/90 font-medium leading-relaxed pt-1">
-              No cost sheet yet — create one for the full price breakup.
-            </p>
+            {/* Sorted Price Breakup */}
+            <div className="space-y-1.5 pt-2.5 border-t border-slate-100 text-xs tabular-nums">
+              <div className="flex items-center justify-between text-slate-600">
+                <span className="text-slate-400">Basic Value (BV)</span>
+                <span className="font-semibold text-slate-800">
+                  {formatCurrency(axioCostSheet.basicValue)}
+                </span>
+              </div>
+              <div className="flex items-center justify-between text-slate-600">
+                <span className="text-slate-400">
+                  Total PLC ({axioCostSheet.totalPlcPercent}%)
+                </span>
+                <span className="font-semibold text-slate-800">
+                  {formatCurrency(axioCostSheet.totalPlcAmount)}
+                </span>
+              </div>
+              <div className="flex items-center justify-between text-slate-600">
+                <span className="text-slate-500 font-semibold">Agreement Value</span>
+                <span className="font-bold text-emerald-700">
+                  {formatCurrency(totalPlan)}
+                </span>
+              </div>
+              <div className="flex items-center justify-between text-slate-600">
+                <span className="text-slate-400">Additional + GST</span>
+                <span className="font-semibold text-slate-800">
+                  {formatCurrency(axioCostSheet.totalAdditionalCost)}
+                </span>
+              </div>
+              <div className="pt-2 mt-1 border-t border-slate-200/80 flex items-center justify-between">
+                <span className="font-bold text-slate-900">Grand Total</span>
+                <span className="font-extrabold text-slate-900 text-sm font-heading">
+                  {formatCurrency(totalPlan + axioCostSheet.totalAdditionalCost)}
+                </span>
+              </div>
+            </div>
           </div>
 
           {/* 3. Post-Sale Checklist Card */}
@@ -3333,60 +3339,14 @@ export function CustomerProfileDetailView({
         </div>
       )}
 
-      {/* Cost Sheet Creator Modal */}
-      {isCostSheetModalOpen && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center p-3 sm:p-4 bg-slate-950/60 backdrop-blur-xs overflow-y-auto">
-          <div className="bg-white rounded-2xl p-4 sm:p-6 max-w-lg w-full shadow-2xl border border-slate-200 animate-in zoom-in-95 max-h-[calc(100dvh-2rem)] overflow-y-auto">
-            <h3 className="text-base font-bold text-slate-900 mb-1 font-heading">
-              Unit & Cost Sheet Breakup
-            </h3>
-            <p className="text-xs text-slate-500 mb-4">
-              Configure base rate, floor rise, PLC, club charges & taxes for {customer.unit}.
-            </p>
-
-            <div className="space-y-3 text-xs">
-              <div className="p-3 rounded-xl bg-slate-50 border border-slate-200/80 space-y-2">
-                <div className="flex justify-between text-slate-600">
-                  <span>Base Unit Consideration:</span>
-                  <span className="font-bold text-slate-900">₹45,00,000</span>
-                </div>
-                <div className="flex justify-between text-slate-600">
-                  <span>PLC & Facing Charges:</span>
-                  <span className="font-bold text-slate-900">₹2,50,000</span>
-                </div>
-                <div className="flex justify-between text-slate-600">
-                  <span>Club & Infrastructure Development:</span>
-                  <span className="font-bold text-slate-900">₹2,50,000</span>
-                </div>
-                <div className="pt-2 border-t border-slate-200 flex justify-between font-bold text-slate-900 text-sm">
-                  <span>Total Agreed Consideration:</span>
-                  <span className="text-emerald-600">₹50,00,000</span>
-                </div>
-              </div>
-            </div>
-
-            <div className="flex items-center justify-end gap-2 pt-4">
-              <button
-                type="button"
-                onClick={() => setIsCostSheetModalOpen(false)}
-                className="px-4 py-2 text-xs font-semibold rounded-xl border border-slate-200 text-slate-600 hover:bg-slate-50"
-              >
-                Close
-              </button>
-              <button
-                type="button"
-                onClick={() => {
-                  setIsCostSheetModalOpen(false);
-                  showToast("Cost sheet generated and attached to booking!");
-                }}
-                className="px-4 py-2 text-xs font-bold rounded-xl bg-[#3B8CFF] hover:bg-[#2570E8] text-white"
-              >
-                Save & Attach Cost Sheet
-              </button>
-            </div>
-          </div>
-        </div>
-      )}
+      {/* Axio Area Statement & Cost Sheet Modal */}
+      <AxioCostSheetModal
+        isOpen={isCostSheetModalOpen}
+        onClose={() => setIsCostSheetModalOpen(false)}
+        customerName={customer.name}
+        initialUnitNumber={axioCostSheet.unit.unitNumber}
+        onApplyCostSheet={handleApplyAxioCostSheet}
+      />
     </div>
   );
 }

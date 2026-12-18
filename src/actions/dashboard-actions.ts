@@ -177,6 +177,17 @@ export async function getDashboardData() {
       { month: "Aug", sales: totalSalesValue || 90800000 },
     ];
 
+    const dealsSummary = allBookings.map((b) => ({
+      id: b.id,
+      bookingNumber: b.bookingNumber,
+      leadId: b.leadId,
+      customerName: b.lead?.name || "Customer",
+      unitNumber: b.unit?.unitNumber || "Unit",
+      agreementValue: b.agreementValue,
+      status: b.status,
+      salesAgentName: b.salesAgent?.name || user?.name || "Direct",
+    }));
+
     return {
       metrics: {
         totalProjects: totalProjects || 2,
@@ -204,6 +215,7 @@ export async function getDashboardData() {
         staleLeadsCount,
       },
       funnelStages,
+      dealsSummary,
       leadSources,
       repLeaderboard,
       monthlySales,
@@ -247,6 +259,28 @@ export async function getDashboardData() {
         { key: "NEGOTIATION", label: "Negotiation", count: 2 },
         { key: "BOOKED", label: "Booked", count: 5 },
         { key: "LOST", label: "Lost", count: 1 },
+      ],
+      dealsSummary: [
+        {
+          id: "demo-book-1",
+          bookingNumber: "SKY-2026-101",
+          leadId: "demo-lead-1",
+          customerName: "Aryan Gupta",
+          unitNumber: "A-101",
+          agreementValue: 14525000,
+          status: "ALLOTMENT_ISSUED",
+          salesAgentName: "Rahul Verma (Senior Sales Agent)",
+        },
+        {
+          id: "demo-book-2",
+          bookingNumber: "SKY-2026-102",
+          leadId: "demo-lead-2",
+          customerName: "Neha Singhania",
+          unitNumber: "A-302",
+          agreementValue: 18500000,
+          status: "HOME_LOAN_SANCTION",
+          salesAgentName: "Ananya Sharma (Sales Head)",
+        },
       ],
       leadSources: [
         { name: "Housing.com", count: 6, percentage: 50 },
