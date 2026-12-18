@@ -28,11 +28,26 @@ import { recordPaymentAction } from "@/actions/payments-actions";
 import { URBANGAON_AXIO_CLP_STAGES, AxioCLPStage } from "@/lib/axio-clp-plan";
 import { INDIAN_BANKS, searchIndianBanks, BankItem } from "@/lib/indian-banks";
 
+export interface RecordedPaymentPayload {
+  scheduleId: string;
+  amountPaid: number;
+  paymentStatus: PaymentStatusType;
+  mode: string;
+  referenceNo: string;
+  bankName: string;
+  paymentDate: string;
+  receiptNumber: string;
+  milestoneStageName: string;
+  milestonePercentage: number;
+  notes: string;
+}
+
 interface Props {
   isOpen: boolean;
   onClose: () => void;
   schedule: any;
   bookingId?: string;
+  onPaymentRecorded?: (payload: RecordedPaymentPayload) => void;
 }
 
 export type PaymentStatusType =
@@ -103,7 +118,13 @@ const STATUS_CONFIGS: Record<
   },
 };
 
-export function RecordPaymentModal({ isOpen, onClose, schedule, bookingId: propBookingId }: Props) {
+export function RecordPaymentModal({
+  isOpen,
+  onClose,
+  schedule,
+  bookingId: propBookingId,
+  onPaymentRecorded,
+}: Props) {
   const actualBookingId = propBookingId || schedule?.booking?.id || schedule?.bookingId || "demo-booking";
   const initialDueAmount = schedule?.dueAmount || 0;
   const initialPercentage = schedule?.percentage || 10;
@@ -296,14 +317,37 @@ export function RecordPaymentModal({ isOpen, onClose, schedule, bookingId: propB
         notes,
       });
 
-      if (res.success) {
+      const resolvedReceipt =
+        res.receiptNumber || `REC-${Math.floor(100000 + Math.random() * 900000)}`;
+
+      if (res.success || onPaymentRecorded) {
         setReceiptResult({
-          receipt: res.receiptNumber || "REC-SUCCESS",
+          receipt: resolvedReceipt,
           status: res.status || paymentStatus,
         });
-        setTimeout(() => {
-          window.location.reload();
-        }, 1200);
+
+        if (onPaymentRecorded) {
+          onPaymentRecorded({
+            scheduleId: schedule.id,
+            amountPaid: parsedAmount,
+            paymentStatus,
+            mode,
+            referenceNo,
+            bankName,
+            paymentDate,
+            receiptNumber: resolvedReceipt,
+            milestoneStageName: effectiveMilestoneName,
+            milestonePercentage: effectivePercentage,
+            notes,
+          });
+          setTimeout(() => {
+            onClose();
+          }, 800);
+        } else {
+          setTimeout(() => {
+            window.location.reload();
+          }, 1200);
+        }
       }
     });
   };

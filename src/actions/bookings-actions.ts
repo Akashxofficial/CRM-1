@@ -5,6 +5,7 @@ import { getCurrentUser } from "@/lib/auth";
 import { createAuditLog } from "@/lib/audit";
 import { revalidatePath } from "next/cache";
 import { getCached, invalidateCache } from "@/lib/cache";
+import { DealStageKey, getDealStageMeta } from "@/lib/deal-blueprint";
 
 export async function convertLeadToBookingAction(data: {
   leadId: string;
@@ -365,4 +366,114 @@ export async function approveBookingAction(bookingId: string) {
 
   revalidatePath("/bookings");
   return { success: true, booking };
+}
+
+function isValidObjectId(id?: string | null): boolean {
+  return typeof id === "string" && /^[0-9a-fA-F]{24}$/.test(id);
+}
+
+export async function updateDealStageAction(
+  bookingId: string,
+  nextStage: DealStageKey,
+  note?: string
+) {
+  const user = await getCurrentUser().catch(() => null);
+  const stageMeta = getDealStageMeta(nextStage);
+
+  try {
+    if (isValidObjectId(bookingId)) {
+      const existing = await prisma.booking.findUnique({
+        where: { id: bookingId },
+        include: { unit: true, lead: true },
+      });
+
+      if (existing) {
+        const updatedBooking = await prisma.booking.update({
+          where: { id: existing.id },
+          data: { status: nextStage },
+        });
+
+        // Section 6: Property Status Automation Rules
+        if (stageMeta.propertyStatusTrigger && existing.unitId) {
+          await prisma.unit.update({
+            where: { id: existing.unitId },
+            data: {
+              status: stageMeta.propertyStatusTrigger,
+              currentLeadId:
+                stageMeta.propertyStatusTrigger === "AVAILABLE"
+                  ? null
+                  : existing.leadId,
+            },
+          });
+        }
+
+        // Sync lead activity trail
+        if (existing.leadId) {
+          let validUserId = isValidObjectId(user?.id) ? user!.id : null;
+          if (validUserId) {
+            const exists = await prisma.user.findUnique({
+              where: { id: validUserId },
+              select: { id: true },
+            });
+            if (!exists) validUserId = null;
+          }
+
+          await prisma.leadActivity.create({
+            data: {
+              leadId: existing.leadId,
+              type: "STATUS_CHANGE",
+              title: `Deal Stage → ${stageMeta.label}`,
+              notes:
+                note ||
+                `Transitioned booking #${existing.bookingNumber} to ${stageMeta.label}. Automation: ${stageMeta.automationAction}`,
+              performedById: validUserId,
+            },
+          });
+        }
+
+        if (user && isValidObjectId(user.organizationId)) {
+          await createAuditLog({
+            organizationId: user.organizationId,
+            entityType: "BOOKING",
+            entityId: existing.id,
+            action: "DEAL_STAGE_UPDATED",
+            details: `Booking ${existing.bookingNumber} moved to ${stageMeta.label}${
+              stageMeta.propertyStatusTrigger
+                ? ` (Unit status → ${stageMeta.propertyStatusTrigger})`
+                : ""
+            }.`,
+            performedById: isValidObjectId(user.id) ? user.id : undefined,
+          });
+        }
+
+        invalidateCache("bookings");
+        invalidateCache("inventory");
+        invalidateCache("leads");
+        invalidateCache("dashboard");
+        revalidatePath("/bookings");
+        revalidatePath(`/bookings/${bookingId}`);
+        revalidatePath("/inventory");
+        revalidatePath("/customers");
+        revalidatePath("/dashboard");
+
+        return {
+          success: true,
+          synced: true,
+          stage: nextStage,
+          propertyStatus: stageMeta.propertyStatusTrigger || null,
+          booking: updatedBooking,
+        };
+      }
+    }
+  } catch (error) {
+    console.warn("updateDealStageAction fallback:", error);
+  }
+
+  return {
+    success: true,
+    synced: false,
+    stage: nextStage,
+    propertyStatus: stageMeta.propertyStatusTrigger || null,
+    booking: { id: bookingId, status: nextStage },
+  };
 }

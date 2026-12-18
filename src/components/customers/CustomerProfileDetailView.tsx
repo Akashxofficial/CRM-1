@@ -40,6 +40,12 @@ import {
   addLeadTaskAction,
   toggleTaskStatusAction,
 } from "@/actions/leads-actions";
+import {
+  DEAL_STAGES,
+  DealStageKey,
+  getDealStageMeta,
+  normalizeDealStage,
+} from "@/lib/deal-blueprint";
 import { RecordPaymentModal } from "@/components/payments/RecordPaymentModal";
 import { PrintableDemandLetter } from "@/components/payments/PrintableDemandLetter";
 import { PrintableReceipt } from "@/components/payments/PrintableReceipt";
@@ -558,6 +564,9 @@ export function CustomerProfileDetailView({
     if (raw.includes("1BHK") || raw.includes("1 BHK")) return "1BHK";
     return "SBUA";
   });
+  const [customerDealStage, setCustomerDealStage] = useState<DealStageKey>(() =>
+    normalizeDealStage(initialCustomer?.booking?.status || initialCustomer?.status)
+  );
   const [toastMsg, setToastMsg] = useState("");
 
   // Synced Activity Log & Next Follow-Up State
@@ -634,6 +643,29 @@ export function CustomerProfileDetailView({
   const coOwnersStorageKey = `urbangaon_customer_coowners_v1_${customer.id}`;
   const billingStorageKey = `urbangaon_customer_billing_v1_${customer.id}`;
   const docsStorageKey = `urbangaon_customer_docs_v1_${customer.id}`;
+  const dealStageStorageKey = `urbangaon_customer_deal_stage_v1_${customer.id}`;
+
+  useEffect(() => {
+    try {
+      const savedStage = window.localStorage.getItem(dealStageStorageKey);
+      if (savedStage) {
+        setCustomerDealStage(normalizeDealStage(savedStage));
+      }
+    } catch {
+      // Ignore storage read errors
+    }
+  }, [dealStageStorageKey]);
+
+  const handleCustomerDealStageChange = (nextStage: DealStageKey) => {
+    const meta = getDealStageMeta(nextStage);
+    setCustomerDealStage(nextStage);
+    try {
+      window.localStorage.setItem(dealStageStorageKey, nextStage);
+    } catch {
+      // Ignore storage write errors
+    }
+    showToast(`Deal Stage → ${meta.label} (${meta.automationAction})`);
+  };
 
   useEffect(() => {
     try {
@@ -2261,6 +2293,32 @@ export function CustomerProfileDetailView({
                 <span className="font-bold text-slate-900">
                   {formatCurrency(customer.agreedPrice)}
                 </span>
+              </div>
+              <div className="pt-2.5 mt-2.5 border-t border-slate-100 space-y-1.5">
+                <div className="flex items-center justify-between gap-2">
+                  <span className="text-slate-400">Deal Stage</span>
+                  <span className="text-[10px] font-semibold text-slate-500">
+                    KYC: {getDealStageMeta(customerDealStage).kycLevel}
+                  </span>
+                </div>
+                <select
+                  value={customerDealStage}
+                  onChange={(e) =>
+                    handleCustomerDealStageChange(e.target.value as DealStageKey)
+                  }
+                  className={`w-full px-2.5 py-1.5 text-[11px] font-bold rounded-xl border cursor-pointer focus:outline-none ${
+                    getDealStageMeta(customerDealStage).badgeClass
+                  }`}
+                >
+                  {DEAL_STAGES.map((st) => (
+                    <option key={st.key} value={st.key}>
+                      {st.order}. {st.label}
+                    </option>
+                  ))}
+                </select>
+                <p className="text-[10px] text-slate-400 leading-snug">
+                  Auto: {getDealStageMeta(customerDealStage).automationAction}
+                </p>
               </div>
             </div>
           </div>
