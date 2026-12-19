@@ -2253,20 +2253,16 @@ export function CustomerProfileDetailView({
 
           {/* 2. Unit & Cost Sheet Card (Synced with Area_Statement_Axio.xlsx) */}
           <div className="p-5 rounded-2xl bg-white border border-slate-200/90 shadow-2xs space-y-3.5">
-            {/* Sorted Unit Summary */}
             <div className="flex items-center justify-between gap-2">
               <div>
                 <h2 className="text-sm font-bold text-slate-900 font-heading">Unit &amp; Cost Sheet</h2>
-                <span className="text-[10px] font-semibold text-emerald-600">
-                  Synced · Axio Area Statement
-                  <span className="text-[10px] font-semibold text-[#3B8CFF]">
-                    Axio Area Statement
-                  </span>
+                <span className="text-[10px] font-semibold text-[#3B8CFF]">
+                  Axio Area Statement
+                </span>
               </div>
               <button
                 type="button"
                 onClick={() => setIsCostSheetModalOpen(true)}
-                className="px-2.5 py-1 text-[11px] font-bold rounded-lg bg-blue-50 hover:bg-blue-100 text-[#3B8CFF] border border-blue-200/70 flex items-center gap-1 transition cursor-pointer"
                 className="px-2.5 py-1 text-[11px] font-bold rounded-lg bg-[#F0F6FF] hover:bg-blue-100 text-[#3B8CFF] border border-blue-200/80 flex items-center gap-1 transition cursor-pointer"
               >
                 <FileText className="w-3 h-3" />
@@ -2291,7 +2287,7 @@ export function CustomerProfileDetailView({
               {axioCostSheet.unit.isCornerPlc && (
                 <div className="flex items-center justify-between gap-2">
                   <span className="text-slate-400">PLC Tag</span>
-                  <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-amber-50 text-amber-700 border border-amber-200">
+                  <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-blue-50 text-[#2570E8] border border-blue-200">
                     Corner Flat (+2.5% PLC)
                   </span>
                 </div>
@@ -2308,56 +2304,52 @@ export function CustomerProfileDetailView({
                 <span className="text-slate-400">BUA</span>
                 <span className="font-bold text-slate-800">{axioCostSheet.unit.buaSqft} ft²</span>
               </div>
-              <div className="px-2.5 py-1.5 rounded-lg bg-emerald-50/70 border border-emerald-100 flex items-center justify-between">
-                <span className="text-emerald-700 font-medium">SBUA</span>
-                <span className="font-bold text-emerald-900">{axioCostSheet.unit.sbuaSqft} ft²</span>
-                <div className="px-2.5 py-1.5 rounded-lg bg-[#F0F6FF] border border-blue-100 flex items-center justify-between">
-                  <span className="text-[#2570E8] font-medium">SBUA</span>
-                  <span className="font-bold text-slate-900">{axioCostSheet.unit.sbuaSqft} ft²</span>
-                </div>
-                <div className="px-2.5 py-1.5 rounded-lg bg-slate-50 border border-slate-100 flex items-center justify-between">
-                  <span className="text-slate-400">Balcony</span>
-                  <span className="font-bold text-slate-800">{axioCostSheet.unit.balconySqft} ft²</span>
-                </div>
+              <div className="px-2.5 py-1.5 rounded-lg bg-[#F0F6FF] border border-blue-100 flex items-center justify-between">
+                <span className="text-[#2570E8] font-medium">SBUA</span>
+                <span className="font-bold text-slate-900">{axioCostSheet.unit.sbuaSqft} ft²</span>
               </div>
-
-              {/* Sorted Price Breakup */}
-              <div className="space-y-1.5 pt-2.5 border-t border-slate-100 text-xs tabular-nums">
-                <div className="flex items-center justify-between text-slate-600">
-                  <span className="text-slate-400">Basic Value (BV)</span>
-                  <span className="font-semibold text-slate-800">
-                    {formatCurrency(axioCostSheet.basicValue)}
-                  </span>
-                </div>
-                <div className="flex items-center justify-between text-slate-600">
-                  <span className="text-slate-400">
-                    Total PLC ({axioCostSheet.totalPlcPercent}%)
-                  </span>
-                  <span className="font-semibold text-slate-800">
-                    {formatCurrency(axioCostSheet.totalPlcAmount)}
-                  </span>
-                </div>
-                <div className="flex items-center justify-between text-slate-600">
-                  <span className="text-slate-500 font-semibold">Agreement Value</span>
-                  <span className="font-bold text-emerald-700">
-                    <span className="font-bold text-[#3B8CFF]">
-                      {formatCurrency(totalPlan)}
-                    </span>
-                </div>
-                <div className="flex items-center justify-between text-slate-600">
-                  <span className="text-slate-400">Additional + GST</span>
-                  <span className="font-semibold text-slate-800">
-                    {formatCurrency(axioCostSheet.totalAdditionalCost)}
-                  </span>
-                </div>
-                <div className="pt-2 mt-1 border-t border-slate-200/80 flex items-center justify-between">
-                  <span className="font-bold text-slate-900">Grand Total</span>
-                  <span className="font-extrabold text-slate-900 text-sm font-heading">
-                    {formatCurrency(totalPlan + axioCostSheet.totalAdditionalCost)}
-                  </span>
-                </div>
+              <div className="px-2.5 py-1.5 rounded-lg bg-slate-50 border border-slate-100 flex items-center justify-between">
+                <span className="text-slate-400">Balcony</span>
+                <span className="font-bold text-slate-800">{axioCostSheet.unit.balconySqft} ft²</span>
               </div>
             </div>
+
+            {/* Sorted Price Breakup */}
+            <div className="space-y-1.5 pt-2.5 border-t border-slate-100 text-xs tabular-nums">
+              <div className="flex items-center justify-between text-slate-600">
+                <span className="text-slate-400">Basic Value (BV)</span>
+                <span className="font-semibold text-slate-800">
+                  {formatCurrency(axioCostSheet.basicValue)}
+                </span>
+              </div>
+              <div className="flex items-center justify-between text-slate-600">
+                <span className="text-slate-400">
+                  Total PLC ({axioCostSheet.totalPlcPercent}%)
+                </span>
+                <span className="font-semibold text-slate-800">
+                  {formatCurrency(axioCostSheet.totalPlcAmount)}
+                </span>
+              </div>
+              <div className="flex items-center justify-between text-slate-600">
+                <span className="text-slate-500 font-semibold">Agreement Value</span>
+                <span className="font-bold text-[#3B8CFF]">
+                  {formatCurrency(totalPlan)}
+                </span>
+              </div>
+              <div className="flex items-center justify-between text-slate-600">
+                <span className="text-slate-400">Additional + GST</span>
+                <span className="font-semibold text-slate-800">
+                  {formatCurrency(axioCostSheet.totalAdditionalCost)}
+                </span>
+              </div>
+              <div className="pt-2 mt-1 border-t border-slate-200/80 flex items-center justify-between">
+                <span className="font-bold text-slate-900">Grand Total</span>
+                <span className="font-bold text-slate-900 text-sm font-heading">
+                  {formatCurrency(totalPlan + axioCostSheet.totalAdditionalCost)}
+                </span>
+              </div>
+            </div>
+          </div>
 
             {/* 3. Post-Sale Checklist Card */}
             <div className="p-5 rounded-2xl bg-white border border-slate-200/90 shadow-2xs space-y-4">

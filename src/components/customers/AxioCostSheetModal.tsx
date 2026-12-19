@@ -101,6 +101,9 @@ export function AxioCostSheetModal({
       month: "short",
       year: "numeric",
     });
+    const origin = window.location.origin;
+    const urbangaonLogoUrl = `${origin}/logos/urbangaon-logo.jpg?v=2`;
+    const axioLogoUrl = `${origin}/logos/axio-logo.jpg?v=2`;
 
     win.document.write(`
       <!DOCTYPE html>
@@ -158,13 +161,35 @@ export function AxioCostSheetModal({
               padding: 32px;
               box-shadow: 0 10px 25px rgba(37, 112, 232, 0.06);
             }
+            .logo-strip {
+              display: flex;
+              justify-content: space-between;
+              align-items: center;
+              gap: 16px;
+              padding-bottom: 14px;
+              margin-bottom: 14px;
+              border-bottom: 2px solid #3B8CFF;
+            }
+            .logo-ug {
+              height: 46px;
+              width: auto;
+              object-fit: contain;
+              display: block;
+            }
+            .logo-axio {
+              height: 54px;
+              width: auto;
+              object-fit: contain;
+              display: block;
+              border-radius: 6px;
+            }
             .header {
               display: flex;
               justify-content: space-between;
               align-items: flex-start;
-              border-bottom: 2px solid #3B8CFF;
-              padding-bottom: 14px;
-              margin-bottom: 18px;
+              padding-bottom: 12px;
+              margin-bottom: 16px;
+              border-bottom: 1px solid #e2e8f0;
             }
             .brand { font-size: 22px; font-weight: 800; letter-spacing: -0.02em; color: #0f172a; }
             .brand span { color: #3B8CFF; }
@@ -234,10 +259,15 @@ export function AxioCostSheetModal({
           </div>
 
           <div class="sheet">
+            <div class="logo-strip">
+              <img src="${urbangaonLogoUrl}" alt="UrbanGaon — a perfect balance" class="logo-ug" />
+              <img src="${axioLogoUrl}" alt="AXIO — An asset with the Class" class="logo-axio" />
+            </div>
+
             <div class="header">
               <div>
-                <div class="brand">UrbanGaon <span>AXIO</span></div>
-                <div class="meta">Official Unit Cost Sheet &amp; Construction Linked Payment Schedule</div>
+                <div class="brand" style="font-size:18px;">Official Unit Cost Sheet &amp; Payment Schedule</div>
+                <div class="meta">UrbanGaon <span>AXIO</span> · Managed Suites &amp; 1 BHK Luxe Residences</div>
               </div>
               <div style="text-align:right;font-size:12px;">
                 <div><strong>Date:</strong> ${generatedDate}</div>
@@ -333,351 +363,351 @@ export function AxioCostSheetModal({
     <div className="fixed inset-0 z-50 bg-slate-900/50 backdrop-blur-xs flex items-center justify-center p-3 sm:p-5">
       <div className="bg-white w-full max-w-6xl max-h-[92vh] rounded-2xl shadow-2xl border border-slate-200 flex flex-col overflow-hidden animate-in fade-in zoom-in-95 duration-150">
         {/* Top Header */}
-          <div className="px-5 py-4 border-b border-slate-200/90 flex flex-wrap items-center justify-between gap-3 bg-gradient-to-r from-[#F0F6FF] via-white to-white">
-            <div className="flex items-center gap-3">
-                <div className="w-9 h-9 rounded-xl bg-[#3B8CFF] text-white flex items-center justify-center shadow-sm">
-                  <Calculator className="w-4.5 h-4.5" />
-                </div>
-                <div>
-                  <div className="flex items-center gap-2 flex-wrap">
-                    <h2 className="text-sm sm:text-base font-bold text-slate-900 font-heading">
-                      UrbanGaon AXIO — Area Statement &amp; Cost Sheet
-                    </h2>
+        <div className="px-5 py-4 border-b border-slate-200/90 flex flex-wrap items-center justify-between gap-3 bg-gradient-to-r from-[#F0F6FF] via-white to-white">
+          <div className="flex items-center gap-3">
+            <div className="w-9 h-9 rounded-xl bg-[#3B8CFF] text-white flex items-center justify-center shadow-sm">
+              <Calculator className="w-4.5 h-4.5" />
+            </div>
+            <div>
+              <div className="flex items-center gap-2 flex-wrap">
+                <h2 className="text-sm sm:text-base font-bold text-slate-900 font-heading">
+                  UrbanGaon AXIO — Area Statement &amp; Cost Sheet
+                </h2>
+              </div>
+              <p className="text-[11px] text-slate-500">
+                Select Floor &amp; Unit for <strong>{customerName}</strong>
+              </p>
+            </div>
+          </div>
+
+          <div className="flex items-center gap-2">
+            <button
+              type="button"
+              onClick={() => setShowFloorBands((v) => !v)}
+              className="px-3 py-1.5 text-xs font-semibold rounded-xl bg-white hover:bg-slate-100 text-slate-700 border border-slate-200 transition cursor-pointer"
+            >
+              {showFloorBands ? "Hide Floor Bands" : "View Floor Band PLC Rates"}
+            </button>
+            <button
+              type="button"
+              onClick={onClose}
+              className="p-1.5 rounded-xl text-slate-400 hover:text-slate-700 hover:bg-slate-100 transition cursor-pointer"
+            >
+              <X className="w-5 h-5" />
+            </button>
+          </div>
+        </div>
+
+        {/* Optional Floor Band Reference Strip */}
+        {showFloorBands && (
+          <div className="px-5 py-3 bg-indigo-50/60 border-b border-indigo-100">
+            <div className="grid grid-cols-2 sm:grid-cols-5 gap-2 text-[11px]">
+              {FLOOR_BAND_REFERENCE.map((b) => (
+                <div key={b.band} className="p-2 rounded-xl bg-white border border-indigo-100">
+                  <div className="font-bold text-slate-900">{b.band}</div>
+                  <div className="text-[10px] font-semibold text-indigo-600">{b.plc}</div>
+                  <div className="text-[10px] text-slate-500 mt-1">
+                    1BHK: <strong>{formatCurrency(b.oneBhk)}</strong> · Studio: <strong>{formatCurrency(b.studio)}</strong>
                   </div>
-                  <p className="text-[11px] text-slate-500">
-                    Select Floor &amp; Unit for <strong>{customerName}</strong>
-                  </p>
                 </div>
+              ))}
+            </div>
+            <p className="text-[10px] text-indigo-700 font-semibold mt-1.5">
+              Note: Corner Flats (Iolite &amp; Corner Xena units) carry an additional +2.5% Corner PLC on Basic Value.
+            </p>
+          </div>
+        )}
+
+        {/* Main 2-Column Body (Independent column scroll — zero dead whitespace) */}
+        <div className="flex-1 min-h-0 overflow-y-auto lg:overflow-hidden grid grid-cols-1 lg:grid-cols-12 divide-y lg:divide-y-0 lg:divide-x divide-slate-200">
+          {/* LEFT: Floor & Unit Selector (5 cols) */}
+          <div className="lg:col-span-5 p-4 flex flex-col min-h-0 gap-3 bg-slate-50/40">
+            <div className="space-y-2 flex-shrink-0">
+              <div className="flex items-center justify-between gap-2">
+                <label className="text-xs font-bold text-slate-700 flex items-center gap-1.5">
+                  <Layers className="w-3.5 h-3.5 text-[#3B8CFF]" />
+                  <span>1. Select Floor (1 – 19)</span>
+                </label>
+                <span className="text-[11px] font-semibold text-slate-500">
+                  {floorUnits.length} units on Floor {selectedFloor}
+                </span>
               </div>
 
-              <div className="flex items-center gap-2">
-                <button
-                  type="button"
-                  onClick={() => setShowFloorBands((v) => !v)}
-                  className="px-3 py-1.5 text-xs font-semibold rounded-xl bg-white hover:bg-slate-100 text-slate-700 border border-slate-200 transition cursor-pointer"
-                >
-                  {showFloorBands ? "Hide Floor Bands" : "View Floor Band PLC Rates"}
-                </button>
-                <button
-                  type="button"
-                  onClick={onClose}
-                  className="p-1.5 rounded-xl text-slate-400 hover:text-slate-700 hover:bg-slate-100 transition cursor-pointer"
-                >
-                  <X className="w-5 h-5" />
-                </button>
+              <div className="flex flex-wrap gap-1">
+                {AXIO_FLOORS.map((f) => (
+                  <button
+                    key={f}
+                    type="button"
+                    onClick={() => handleFloorChange(f)}
+                    className={`w-7 h-7 rounded-lg text-xs font-bold border transition cursor-pointer ${selectedFloor === f
+                      ? "bg-[#3B8CFF] text-white border-[#3B8CFF] shadow-xs"
+                      : "bg-white text-slate-600 border-slate-200 hover:bg-[#F0F6FF] hover:text-[#2570E8]"
+                      }`}
+                  >
+                    {f}
+                  </button>
+                ))}
               </div>
             </div>
 
-            {/* Optional Floor Band Reference Strip */}
-            {showFloorBands && (
-              <div className="px-5 py-3 bg-indigo-50/60 border-b border-indigo-100">
-                <div className="grid grid-cols-2 sm:grid-cols-5 gap-2 text-[11px]">
-                  {FLOOR_BAND_REFERENCE.map((b) => (
-                    <div key={b.band} className="p-2 rounded-xl bg-white border border-indigo-100">
-                      <div className="font-bold text-slate-900">{b.band}</div>
-                      <div className="text-[10px] font-semibold text-indigo-600">{b.plc}</div>
-                      <div className="text-[10px] text-slate-500 mt-1">
-                        1BHK: <strong>{formatCurrency(b.oneBhk)}</strong> · Studio: <strong>{formatCurrency(b.studio)}</strong>
-                      </div>
-                    </div>
-                  ))}
-                </div>
-                <p className="text-[10px] text-indigo-700 font-semibold mt-1.5">
-                  Note: Corner Flats (Iolite &amp; Corner Xena units) carry an additional +2.5% Corner PLC on Basic Value.
-                </p>
+            {/* Category Filter */}
+            <div className="flex items-center gap-1.5 flex-shrink-0">
+              {(
+                [
+                  { key: "ALL", label: "All Units" },
+                  { key: "1BHK", label: "1BHK (Avalon / Iolite)" },
+                  { key: "STUDIO", label: "Studio (Xena)" },
+                ] as const
+              ).map((tab) => (
+                <button
+                  key={tab.key}
+                  type="button"
+                  onClick={() => setCategoryFilter(tab.key)}
+                  className={`px-2.5 py-1 rounded-lg text-[11px] font-bold border transition cursor-pointer ${categoryFilter === tab.key
+                    ? "bg-[#3B8CFF] text-white border-[#3B8CFF]"
+                    : "bg-white text-slate-600 border-slate-200 hover:bg-[#F0F6FF]"
+                    }`}
+                >
+                  {tab.label}
+                </button>
+              ))}
+            </div>
+
+            {/* Unit Grid — stretches to fill full left-panel height */}
+            <div className="flex flex-col flex-1 min-h-0 gap-1.5">
+              <div className="text-xs font-bold text-slate-700 flex items-center gap-1.5 flex-shrink-0">
+                <Building2 className="w-3.5 h-3.5 text-[#3B8CFF]" />
+                <span>2. Select Unit Number</span>
               </div>
-            )}
-
-            {/* Main 2-Column Body (Independent column scroll — zero dead whitespace) */}
-            <div className="flex-1 min-h-0 overflow-y-auto lg:overflow-hidden grid grid-cols-1 lg:grid-cols-12 divide-y lg:divide-y-0 lg:divide-x divide-slate-200">
-              {/* LEFT: Floor & Unit Selector (5 cols) */}
-              <div className="lg:col-span-5 p-4 flex flex-col min-h-0 gap-3 bg-slate-50/40">
-                <div className="space-y-2 flex-shrink-0">
-                  <div className="flex items-center justify-between gap-2">
-                    <label className="text-xs font-bold text-slate-700 flex items-center gap-1.5">
-                      <Layers className="w-3.5 h-3.5 text-[#3B8CFF]" />
-                      <span>1. Select Floor (1 – 19)</span>
-                    </label>
-                    <span className="text-[11px] font-semibold text-slate-500">
-                      {floorUnits.length} units on Floor {selectedFloor}
-                    </span>
-                  </div>
-
-                  <div className="flex flex-wrap gap-1">
-                    {AXIO_FLOORS.map((f) => (
-                      <button
-                        key={f}
-                        type="button"
-                        onClick={() => handleFloorChange(f)}
-                        className={`w-7 h-7 rounded-lg text-xs font-bold border transition cursor-pointer ${selectedFloor === f
-                            ? "bg-[#3B8CFF] text-white border-[#3B8CFF] shadow-xs"
-                            : "bg-white text-slate-600 border-slate-200 hover:bg-[#F0F6FF] hover:text-[#2570E8]"
-                          }`}
-                      >
-                        {f}
-                      </button>
-                    ))}
-                  </div>
-                </div>
-
-                {/* Category Filter */}
-                <div className="flex items-center gap-1.5 flex-shrink-0">
-                  {(
-                    [
-                      { key: "ALL", label: "All Units" },
-                      { key: "1BHK", label: "1BHK (Avalon / Iolite)" },
-                      { key: "STUDIO", label: "Studio (Xena)" },
-                    ] as const
-                  ).map((tab) => (
+              <div className="grid grid-cols-2 gap-2 flex-1 min-h-[220px] overflow-y-auto pr-1 content-start">
+                {floorUnits.map((u) => {
+                  const isSelected = selectedUnit.unitNumber === u.unitNumber;
+                  const preview = calculateAxioCostSheet(u);
+                  return (
                     <button
-                      key={tab.key}
+                      key={u.unitNumber}
                       type="button"
-                      onClick={() => setCategoryFilter(tab.key)}
-                      className={`px-2.5 py-1 rounded-lg text-[11px] font-bold border transition cursor-pointer ${categoryFilter === tab.key
-                          ? "bg-[#3B8CFF] text-white border-[#3B8CFF]"
-                          : "bg-white text-slate-600 border-slate-200 hover:bg-[#F0F6FF]"
+                      onClick={() => setSelectedUnit(u)}
+                      className={`p-2.5 rounded-xl border text-left transition cursor-pointer ${isSelected
+                        ? "bg-[#F0F6FF] border-[#3B8CFF] ring-2 ring-[#3B8CFF]/20"
+                        : "bg-white border-slate-200 hover:border-blue-300"
                         }`}
                     >
-                      {tab.label}
-                    </button>
-                  ))}
-                </div>
-
-                {/* Unit Grid — stretches to fill full left-panel height */}
-                <div className="flex flex-col flex-1 min-h-0 gap-1.5">
-                  <div className="text-xs font-bold text-slate-700 flex items-center gap-1.5 flex-shrink-0">
-                    <Building2 className="w-3.5 h-3.5 text-[#3B8CFF]" />
-                    <span>2. Select Unit Number</span>
-                  </div>
-                  <div className="grid grid-cols-2 gap-2 flex-1 min-h-[220px] overflow-y-auto pr-1 content-start">
-                    {floorUnits.map((u) => {
-                      const isSelected = selectedUnit.unitNumber === u.unitNumber;
-                      const preview = calculateAxioCostSheet(u);
-                      return (
-                        <button
-                          key={u.unitNumber}
-                          type="button"
-                          onClick={() => setSelectedUnit(u)}
-                          className={`p-2.5 rounded-xl border text-left transition cursor-pointer ${isSelected
-                              ? "bg-[#F0F6FF] border-[#3B8CFF] ring-2 ring-[#3B8CFF]/20"
-                              : "bg-white border-slate-200 hover:border-blue-300"
+                      <div className="flex items-center justify-between gap-1">
+                        <span className="text-xs font-bold text-slate-900">
+                          {u.unitNumber}
+                        </span>
+                        <span
+                          className={`text-[9px] font-bold px-1.5 py-0.5 rounded-full ${u.category === "1BHK"
+                            ? "bg-blue-50 text-[#2570E8]"
+                            : "bg-sky-50 text-sky-700"
                             }`}
                         >
-                          <div className="flex items-center justify-between gap-1">
-                              <span className="text-xs font-bold text-slate-900">
-                                {u.unitNumber}
-                              </span>
-                              <span
-                                className={`text-[9px] font-bold px-1.5 py-0.5 rounded-full ${u.category === "1BHK"
-                                    ? "bg-blue-50 text-[#2570E8]"
-                                    : "bg-sky-50 text-sky-700"
-                                  }`}
-                              >
-                                {u.category}
-                              </span>
-                          </div>
-                          <div className="text-[11px] font-semibold text-slate-600 truncate mt-0.5">
-                            {u.unitName} · {u.unitType}
-                          </div>
-                          <div className="flex items-center justify-between gap-1 mt-1.5 pt-1.5 border-t border-slate-100 text-[10px]">
-                            <span className="text-slate-500">SBUA {u.sbuaSqft} ft²</span>
-                              <span className="font-bold text-[#2570E8]">
-                                {formatCurrency(preview.agreementValue)}
-                              </span>
-                          </div>
-                          {u.isCornerPlc && (
-                              <span className="inline-block mt-1 text-[9px] font-bold px-1.5 py-0.5 rounded bg-blue-50 text-[#2570E8] border border-blue-200">
-                                Corner PLC +2.5%
-                              </span>
+                          {u.category}
+                        </span>
+                      </div>
+                      <div className="text-[11px] font-semibold text-slate-600 truncate mt-0.5">
+                        {u.unitName} · {u.unitType}
+                      </div>
+                      <div className="flex items-center justify-between gap-1 mt-1.5 pt-1.5 border-t border-slate-100 text-[10px]">
+                        <span className="text-slate-500">SBUA {u.sbuaSqft} ft²</span>
+                        <span className="font-bold text-[#2570E8]">
+                          {formatCurrency(preview.agreementValue)}
+                        </span>
+                      </div>
+                      {u.isCornerPlc && (
+                        <span className="inline-block mt-1 text-[9px] font-bold px-1.5 py-0.5 rounded bg-blue-50 text-[#2570E8] border border-blue-200">
+                          Corner PLC +2.5%
+                        </span>
                       )}
-                            </button>
-                          );
+                    </button>
+                  );
                 })}
-                        </div>
+              </div>
             </div>
+          </div>
+
+          {/* RIGHT: Sorted Live Cost Sheet Breakdown (7 cols) */}
+          <div className="lg:col-span-7 p-4 space-y-3 lg:overflow-y-auto">
+            {/* Unit Particulars & Area Statement */}
+            <div className="p-3.5 rounded-xl bg-slate-50 border border-slate-200/80 space-y-2.5">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <div>
+                  <span className="text-[10px] font-bold uppercase tracking-wider text-slate-400">
+                    Selected Unit Particulars
+                  </span>
+                  <h3 className="text-sm font-extrabold text-slate-900">
+                    Unit {breakdown.unit.unitNumber} · {breakdown.unit.unitName} ({breakdown.unit.unitType})
+                  </h3>
+                  <p className="text-[11px] text-slate-500">
+                    Floor {breakdown.unit.floor} · {breakdown.unit.description}
+                  </p>
                 </div>
+                <span className="text-[11px] font-bold px-2.5 py-1 rounded-full bg-white border border-slate-200 text-slate-700">
+                  {breakdown.floorBandLabel}
+                </span>
+              </div>
 
-                {/* RIGHT: Sorted Live Cost Sheet Breakdown (7 cols) */}
-                <div className="lg:col-span-7 p-4 space-y-3 lg:overflow-y-auto">
-                  {/* Unit Particulars & Area Statement */}
-                  <div className="p-3.5 rounded-xl bg-slate-50 border border-slate-200/80 space-y-2.5">
-                    <div className="flex flex-wrap items-center justify-between gap-2">
-                      <div>
-                        <span className="text-[10px] font-bold uppercase tracking-wider text-slate-400">
-                          Selected Unit Particulars
-                        </span>
-                        <h3 className="text-sm font-extrabold text-slate-900">
-                          Unit {breakdown.unit.unitNumber} · {breakdown.unit.unitName} ({breakdown.unit.unitType})
-                        </h3>
-                        <p className="text-[11px] text-slate-500">
-                          Floor {breakdown.unit.floor} · {breakdown.unit.description}
-                        </p>
-                      </div>
-                      <span className="text-[11px] font-bold px-2.5 py-1 rounded-full bg-white border border-slate-200 text-slate-700">
-                        {breakdown.floorBandLabel}
-                      </span>
-                    </div>
+              <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 pt-2 border-t border-slate-200/70 text-center tabular-nums">
+                <div className="p-2.5 rounded-xl bg-white border border-slate-200/70">
+                  <span className="text-[10px] font-medium text-slate-400 block">Carpet Area</span>
+                  <span className="text-xs font-bold text-slate-900 mt-0.5 block">
+                    {breakdown.unit.carpetSqft} sq.ft.
+                  </span>
+                </div>
+                <div className="p-2.5 rounded-xl bg-white border border-slate-200/70">
+                  <span className="text-[10px] font-medium text-slate-400 block">Built-Up (BUA)</span>
+                  <span className="text-xs font-bold text-slate-900 mt-0.5 block">
+                    {breakdown.unit.buaSqft} sq.ft.
+                  </span>
+                </div>
+                <div className="p-2.5 rounded-xl bg-[#F0F6FF] border border-blue-200">
+                  <span className="text-[10px] text-[#2570E8] font-semibold block">Super Built-Up (SBUA)</span>
+                  <span className="text-xs font-bold text-slate-900 mt-0.5 block">
+                    {breakdown.unit.sbuaSqft} sq.ft.
+                  </span>
+                </div>
+                <div className="p-2.5 rounded-xl bg-white border border-slate-200/70">
+                  <span className="text-[10px] font-medium text-slate-400 block">Balcony Area</span>
+                  <span className="text-xs font-bold text-slate-900 mt-0.5 block">
+                    {breakdown.unit.balconySqft} sq.ft.
+                  </span>
+                </div>
+              </div>
+            </div>
 
-                    <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 pt-2 border-t border-slate-200/70 text-center tabular-nums">
-                      <div className="p-2.5 rounded-xl bg-white border border-slate-200/70">
-                        <span className="text-[10px] font-medium text-slate-400 block">Carpet Area</span>
-                        <span className="text-xs font-bold text-slate-900 mt-0.5 block">
-                          {breakdown.unit.carpetSqft} sq.ft.
-                        </span>
-                      </div>
-                      <div className="p-2.5 rounded-xl bg-white border border-slate-200/70">
-                        <span className="text-[10px] font-medium text-slate-400 block">Built-Up (BUA)</span>
-                        <span className="text-xs font-bold text-slate-900 mt-0.5 block">
-                          {breakdown.unit.buaSqft} sq.ft.
-                        </span>
-                      </div>
-                          <div className="p-2.5 rounded-xl bg-[#F0F6FF] border border-blue-200">
-                            <span className="text-[10px] text-[#2570E8] font-semibold block">Super Built-Up (SBUA)</span>
-                            <span className="text-xs font-bold text-slate-900 mt-0.5 block">
-                              {breakdown.unit.sbuaSqft} sq.ft.
-                            </span>
-                          </div>
-                          <div className="p-2.5 rounded-xl bg-white border border-slate-200/70">
-                            <span className="text-[10px] font-medium text-slate-400 block">Balcony Area</span>
-                            <span className="text-xs font-bold text-slate-900 mt-0.5 block">
-                              {breakdown.unit.balconySqft} sq.ft.
-                            </span>
-                          </div>
-                      </div>
-                    </div>
+            {/* Section A: Apartment Cost (Agreement Value = BV + PLC) */}
+            <div className="rounded-xl border border-slate-200 overflow-hidden text-xs">
+              <div className="px-3.5 py-2 bg-[#F0F6FF]/70 border-b border-blue-100 font-bold text-slate-800 flex items-center justify-between">
+                <span>A. Apartment Cost Breakdown (Agreement Value)</span>
+                <span className="text-[10px] font-semibold text-[#2570E8]">
+                  Syncs to 10-Stage CLP Payment Plan
+                </span>
+              </div>
+              <div className="divide-y divide-slate-100">
+                <div className="px-3.5 py-2 flex items-center justify-between">
+                  <span className="text-slate-600">Basic Value (BV)</span>
+                  <span className="font-bold text-slate-900">{formatCurrency(breakdown.basicValue)}</span>
+                </div>
+                <div className="px-3.5 py-2 flex items-center justify-between">
+                  <span className="text-slate-600">Floor Rise PLC ({breakdown.floorPlcPercent}%)</span>
+                  <span className="font-semibold text-slate-800">{formatCurrency(breakdown.floorPlcAmount)}</span>
+                </div>
+                <div className="px-3.5 py-2 flex items-center justify-between">
+                  <span className="text-slate-600">
+                    Corner Flat PLC ({breakdown.cornerPlcPercent}%)
+                  </span>
+                  <span className="font-semibold text-slate-800">{formatCurrency(breakdown.cornerPlcAmount)}</span>
+                </div>
+                <div className="px-3.5 py-2.5 bg-[#F0F6FF] flex items-center justify-between font-bold text-[#1E40AF]">
+                  <span>Cost of Apartment — Agreement Value (BV + PLC)</span>
+                  <span className="text-sm font-bold">{formatCurrency(breakdown.agreementValue)}</span>
+                </div>
+              </div>
+            </div>
 
-                    {/* Section A: Apartment Cost (Agreement Value = BV + PLC) */}
-                    <div className="rounded-xl border border-slate-200 overflow-hidden text-xs">
-                        <div className="px-3.5 py-2 bg-[#F0F6FF]/70 border-b border-blue-100 font-bold text-slate-800 flex items-center justify-between">
-                          <span>A. Apartment Cost Breakdown (Agreement Value)</span>
-                            <span className="text-[10px] font-semibold text-[#2570E8]">
-                              Syncs to 10-Stage CLP Payment Plan
-                            </span>
-                        </div>
-                        <div className="divide-y divide-slate-100">
-                          <div className="px-3.5 py-2 flex items-center justify-between">
-                            <span className="text-slate-600">Basic Value (BV)</span>
-                            <span className="font-bold text-slate-900">{formatCurrency(breakdown.basicValue)}</span>
-                          </div>
-                          <div className="px-3.5 py-2 flex items-center justify-between">
-                            <span className="text-slate-600">Floor Rise PLC ({breakdown.floorPlcPercent}%)</span>
-                            <span className="font-semibold text-slate-800">{formatCurrency(breakdown.floorPlcAmount)}</span>
-                          </div>
-                          <div className="px-3.5 py-2 flex items-center justify-between">
-                            <span className="text-slate-600">
-                              Corner Flat PLC ({breakdown.cornerPlcPercent}%)
-                            </span>
-                            <span className="font-semibold text-slate-800">{formatCurrency(breakdown.cornerPlcAmount)}</span>
-                          </div>
-                            <div className="px-3.5 py-2.5 bg-[#F0F6FF] flex items-center justify-between font-bold text-[#1E40AF]">
-                              <span>Cost of Apartment — Agreement Value (BV + PLC)</span>
-                              <span className="text-sm font-bold">{formatCurrency(breakdown.agreementValue)}</span>
-                            </div>
-                          </div>
-                        </div>
+            {/* Section B: Additional Costs & GST */}
+            <div className="rounded-xl border border-slate-200 overflow-hidden text-xs">
+              <div className="px-3.5 py-2 bg-slate-50 border-b border-slate-200 font-bold text-slate-700">
+                B. Additional Deposits &amp; Infrastructure Charges (incl. 18% GST)
+              </div>
+              <div className="overflow-x-auto">
+                <table className="w-full text-left text-[11px]">
+                  <thead className="bg-slate-50/70 text-[10px] uppercase text-slate-400 border-b border-slate-100">
+                    <tr>
+                      <th className="px-3 py-2">Particulars</th>
+                      <th className="px-2 py-2 text-right">Basic</th>
+                      <th className="px-2 py-2 text-right">SGST 9%</th>
+                      <th className="px-2 py-2 text-right">CGST 9%</th>
+                      <th className="px-3 py-2 text-right">Total</th>
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-slate-100">
+                    {breakdown.additionalCosts.map((row) => (
+                      <tr key={row.label}>
+                        <td className="px-3 py-1.5">
+                          <div className="font-semibold text-slate-800">{row.label}</div>
+                          <div className="text-[10px] text-slate-400">{row.rateNote}</div>
+                        </td>
+                        <td className="px-2 py-1.5 text-right font-mono text-slate-600">
+                          {formatCurrency(row.basicCost)}
+                        </td>
+                        <td className="px-2 py-1.5 text-right font-mono text-slate-500">
+                          {formatCurrency(row.sgst)}
+                        </td>
+                        <td className="px-2 py-1.5 text-right font-mono text-slate-500">
+                          {formatCurrency(row.cgst)}
+                        </td>
+                        <td className="px-3 py-1.5 text-right font-mono font-bold text-slate-900">
+                          {formatCurrency(row.totalCost)}
+                        </td>
+                      </tr>
+                    ))}
+                    <tr className="bg-slate-50 font-bold text-slate-900">
+                      <td colSpan={4} className="px-3 py-1.5">
+                        Total Additional Deposits (AC)
+                      </td>
+                      <td className="px-3 py-1.5 text-right font-mono">
+                        {formatCurrency(breakdown.totalAdditionalCost)}
+                      </td>
+                    </tr>
+                  </tbody>
+                </table>
+              </div>
+            </div>
 
-                        {/* Section B: Additional Costs & GST */}
-                        <div className="rounded-xl border border-slate-200 overflow-hidden text-xs">
-                          <div className="px-3.5 py-2 bg-slate-50 border-b border-slate-200 font-bold text-slate-700">
-                            B. Additional Deposits &amp; Infrastructure Charges (incl. 18% GST)
-                          </div>
-                          <div className="overflow-x-auto">
-                            <table className="w-full text-left text-[11px]">
-                              <thead className="bg-slate-50/70 text-[10px] uppercase text-slate-400 border-b border-slate-100">
-                                <tr>
-                                  <th className="px-3 py-2">Particulars</th>
-                                  <th className="px-2 py-2 text-right">Basic</th>
-                                  <th className="px-2 py-2 text-right">SGST 9%</th>
-                                  <th className="px-2 py-2 text-right">CGST 9%</th>
-                                  <th className="px-3 py-2 text-right">Total</th>
-                                </tr>
-                              </thead>
-                              <tbody className="divide-y divide-slate-100">
-                                {breakdown.additionalCosts.map((row) => (
-                                  <tr key={row.label}>
-                                    <td className="px-3 py-1.5">
-                                      <div className="font-semibold text-slate-800">{row.label}</div>
-                                      <div className="text-[10px] text-slate-400">{row.rateNote}</div>
-                                    </td>
-                                    <td className="px-2 py-1.5 text-right font-mono text-slate-600">
-                                      {formatCurrency(row.basicCost)}
-                                    </td>
-                                    <td className="px-2 py-1.5 text-right font-mono text-slate-500">
-                                      {formatCurrency(row.sgst)}
-                                    </td>
-                                    <td className="px-2 py-1.5 text-right font-mono text-slate-500">
-                                      {formatCurrency(row.cgst)}
-                                    </td>
-                                    <td className="px-3 py-1.5 text-right font-mono font-bold text-slate-900">
-                                      {formatCurrency(row.totalCost)}
-                                    </td>
-                                  </tr>
-                                ))}
-                                <tr className="bg-slate-50 font-bold text-slate-900">
-                                  <td colSpan={4} className="px-3 py-1.5">
-                                    Total Additional Deposits (AC)
-                                  </td>
-                                  <td className="px-3 py-1.5 text-right font-mono">
-                                    {formatCurrency(breakdown.totalAdditionalCost)}
-                                  </td>
-                                </tr>
-                              </tbody>
-                            </table>
-                          </div>
-                        </div>
+            {/* Grand Total Bar */}
+            <div className="px-4 py-3 rounded-xl bg-gradient-to-r from-[#2570E8] to-[#3B8CFF] text-white flex flex-wrap items-center justify-between gap-2 shadow-sm tabular-nums">
+              <div>
+                <span className="text-[10px] uppercase tracking-wider text-blue-100 block font-bold">
+                  Grand Total of the Apartment (Agreement Value + Additional Deposits)
+                </span>
+                <span className="text-xs text-blue-50">
+                  {formatCurrency(breakdown.agreementValue)} + {formatCurrency(breakdown.totalAdditionalCost)}
+                </span>
+              </div>
+              <span className="text-xl font-bold text-white font-heading tracking-tight">
+                {formatCurrency(breakdown.grandTotal)}
+              </span>
+            </div>
+          </div>
+        </div>
 
-                        {/* Grand Total Bar */}
-                          <div className="px-4 py-3 rounded-xl bg-gradient-to-r from-[#2570E8] to-[#3B8CFF] text-white flex flex-wrap items-center justify-between gap-2 shadow-sm tabular-nums">
-                            <div>
-                                <span className="text-[10px] uppercase tracking-wider text-blue-100 block font-bold">
-                                  Grand Total of the Apartment (Agreement Value + Additional Deposits)
-                                </span>
-                                  <span className="text-xs text-blue-50">
-                                    {formatCurrency(breakdown.agreementValue)} + {formatCurrency(breakdown.totalAdditionalCost)}
-                                  </span>
-                                </div>
-                                  <span className="text-xl font-bold text-white font-heading tracking-tight">
-                                    {formatCurrency(breakdown.grandTotal)}
-                                  </span>
-                                </div>
-                            </div>
-                          </div>
+        {/* Footer Actions */}
+        <div className="px-5 py-3.5 border-t border-slate-200 bg-slate-50/80 flex flex-wrap items-center justify-between gap-3">
+          <button
+            type="button"
+            onClick={openPrintPdfTab}
+            className="px-3.5 py-2 text-xs font-bold rounded-xl bg-white hover:bg-slate-100 text-slate-700 border border-slate-200 inline-flex items-center gap-1.5 transition cursor-pointer"
+          >
+            <Printer className="w-3.5 h-3.5" />
+            <span>Print / PDF Preview</span>
+          </button>
 
-                          {/* Footer Actions */}
-                          <div className="px-5 py-3.5 border-t border-slate-200 bg-slate-50/80 flex flex-wrap items-center justify-between gap-3">
-                            <button
-                              type="button"
-                              onClick={openPrintPdfTab}
-                              className="px-3.5 py-2 text-xs font-bold rounded-xl bg-white hover:bg-slate-100 text-slate-700 border border-slate-200 inline-flex items-center gap-1.5 transition cursor-pointer"
-                            >
-                              <Printer className="w-3.5 h-3.5" />
-                              <span>Print / PDF Preview</span>
-                            </button>
-
-                            <div className="flex items-center gap-2">
-                              <button
-                                type="button"
-                                onClick={onClose}
-                                className="px-3.5 py-2 text-xs font-semibold rounded-xl text-slate-600 hover:bg-slate-200/60 transition cursor-pointer"
-                              >
-                                Cancel
-                              </button>
-                              <button
-                                type="button"
-                                onClick={() => {
-                                  onApplyCostSheet(breakdown);
-                                  openPrintPdfTab();
-                                  onClose();
-                                }}
-                                className="px-4 py-2 text-xs font-bold rounded-xl bg-[#3B8CFF] hover:bg-[#2570E8] text-white shadow-sm inline-flex items-center gap-1.5 transition cursor-pointer"
-                              >
-                                <CheckCircle2 className="w-4 h-4" />
-                                <span>Apply Unit {breakdown.unit.unitNumber} &amp; Sync Payment Plan</span>
-                                <ArrowRight className="w-3.5 h-3.5" />
-                              </button>
-                            </div>
-                          </div>
-                        </div>
-                      </div>
-                      );
+          <div className="flex items-center gap-2">
+            <button
+              type="button"
+              onClick={onClose}
+              className="px-3.5 py-2 text-xs font-semibold rounded-xl text-slate-600 hover:bg-slate-200/60 transition cursor-pointer"
+            >
+              Cancel
+            </button>
+            <button
+              type="button"
+              onClick={() => {
+                onApplyCostSheet(breakdown);
+                openPrintPdfTab();
+                onClose();
+              }}
+              className="px-4 py-2 text-xs font-bold rounded-xl bg-[#3B8CFF] hover:bg-[#2570E8] text-white shadow-sm inline-flex items-center gap-1.5 transition cursor-pointer"
+            >
+              <CheckCircle2 className="w-4 h-4" />
+              <span>Apply Unit {breakdown.unit.unitNumber} &amp; Sync Payment Plan</span>
+              <ArrowRight className="w-3.5 h-3.5" />
+            </button>
+          </div>
+        </div>
+      </div>
+    </div>
+  );
 }
