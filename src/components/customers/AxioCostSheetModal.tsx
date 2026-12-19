@@ -454,7 +454,7 @@ export function AxioCostSheetModal({
         {/* Optional Floor Band Reference Strip */}
         {showFloorBands && (
           <div className="px-5 py-3 bg-indigo-50/60 border-b border-indigo-100">
-            <div className="grid grid-cols-2 sm:grid-cols-5 gap-2 text-[11px]">
+            <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 text-[11px]">
               {FLOOR_BAND_REFERENCE.map((b) => (
                 <div key={b.band} className="p-2 rounded-xl bg-white border border-indigo-100">
                   <div className="font-bold text-slate-900">{b.band}</div>
@@ -479,7 +479,7 @@ export function AxioCostSheetModal({
               <div className="flex items-center justify-between gap-2">
                 <label className="text-xs font-bold text-slate-700 flex items-center gap-1.5">
                   <Layers className="w-3.5 h-3.5 text-[#3B8CFF]" />
-                  <span>1. Select Floor (1 – 19)</span>
+                  <span>1. Select Floor (1 – 17)</span>
                 </label>
                 <span className="text-[11px] font-semibold text-slate-500">
                   {floorUnits.length} units on Floor {selectedFloor}

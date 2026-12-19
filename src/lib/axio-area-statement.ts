@@ -94,10 +94,10 @@ const FIRST_FLOOR_UNITS: FloorTemplateUnit[] = [
   { slot: "19", series: "Xena", category: "STUDIO", description: "Studio Top-Middle — Corner Unit", unitType: "Type-09", carpetSqft: 248.22, buaSqft: 302.14, sbuaSqft: 407.89, balconySqft: 20.99, isCornerPlc: true },
 ];
 
-export const AXIO_FLOORS = Array.from({ length: 19 }, (_, i) => i + 1);
+export const AXIO_FLOORS = Array.from({ length: 17 }, (_, i) => i + 1);
 
 export function getAxioUnitsForFloor(floor: number): AxioUnitSpec[] {
-  const safeFloor = Math.min(19, Math.max(1, Math.round(floor)));
+  const safeFloor = Math.min(17, Math.max(1, Math.round(floor)));
   const floorPrefix = safeFloor < 10 ? `0${safeFloor}` : `${safeFloor}`;
   const templates = safeFloor === 1 ? FIRST_FLOOR_UNITS : TYPICAL_FLOOR_UNITS;
 
@@ -123,7 +123,7 @@ export function getAxioUnitsForFloor(floor: number): AxioUnitSpec[] {
 export function getAxioUnitByNumber(unitNumber: string): AxioUnitSpec | null {
   const clean = String(unitNumber || "").replace(/[^0-9]/g, "").padStart(4, "0");
   const floor = parseInt(clean.slice(0, 2), 10);
-  if (Number.isNaN(floor) || floor < 1 || floor > 19) return null;
+  if (Number.isNaN(floor) || floor < 1 || floor > 17) return null;
   const floorUnits = getAxioUnitsForFloor(floor);
   return floorUnits.find((u) => u.unitNumber === clean) || null;
 }
@@ -143,10 +143,7 @@ export function getFloorBandPricing(floor: number, category: AxioUnitCategory): 
   if (floor <= 15) {
     return { label: "11th – 15th Floor (7.5% Floor PLC)", basicValue: base, floorPlcPercent: 7.5 };
   }
-  if (floor <= 17) {
-    return { label: "16th – 17th Floor (10% Floor PLC)", basicValue: base, floorPlcPercent: 10 };
-  }
-  return { label: "18th – 19th Floor (15% Floor PLC)", basicValue: base, floorPlcPercent: 15 };
+  return { label: "16th – 17th Floor (10% Floor PLC)", basicValue: base, floorPlcPercent: 10 };
 }
 
 export function calculateAxioCostSheet(unit: AxioUnitSpec): AxioCostSheetBreakdown {
@@ -176,6 +173,7 @@ export function calculateAxioCostSheet(unit: AxioUnitSpec): AxioCostSheetBreakdo
 
   const upfrontMaintBasic = Math.round(unit.sbuaSqft * 5 * 12);
   const waterInfraBasic = Math.round(unit.sbuaSqft * 40);
+  const stampDutyBasic = Math.round(agreementValue * 0.07);
 
   const additionalCosts: AxioAdditionalCostRow[] = [
     makeGstRow("Maintenance Deposit One Time (IFMS)", "One-time refundable deposit", 100000, false),
@@ -183,6 +181,12 @@ export function calculateAxioCostSheet(unit: AxioUnitSpec): AxioCostSheetBreakdo
     makeGstRow("Documentation Charges", "Legal & agreement drafting", 20000, true),
     makeGstRow("Electric Substation Cost", "Dedicated HT/LT infrastructure", 50000, true),
     makeGstRow("Water Infrastructure Charges", "₹40 / sq.ft. (SBUA)", waterInfraBasic, true),
+    makeGstRow(
+      "Stamp Duty @ 7% (If applicable)",
+      "7% of Agreement Value · Subject to change as per govt norms",
+      stampDutyBasic,
+      false
+    ),
   ];
 
   const totalAdditionalCost = additionalCosts.reduce((sum, r) => sum + r.totalCost, 0);
@@ -210,5 +214,4 @@ export const FLOOR_BAND_REFERENCE = [
   { band: "6th – 10th Floor", plc: "5% PLC", oneBhk: 6300000, studio: 5250000 },
   { band: "11th – 15th Floor", plc: "7.5% PLC", oneBhk: 6450000, studio: 5375000 },
   { band: "16th – 17th Floor", plc: "10% PLC", oneBhk: 6600000, studio: 5500000 },
-  { band: "18th – 19th Floor", plc: "15% PLC", oneBhk: 6900000, studio: 5750000 },
 ] as const;
