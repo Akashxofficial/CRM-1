@@ -331,7 +331,11 @@ export function CustomerProfileDetailView({
           amount,
           paidAmount: initialPaid,
           dueAmount: Math.max(0, amount - initialPaid),
-          dueDate: "24 Aug 2026",
+          dueDate: new Date().toLocaleDateString("en-IN", {
+            day: "2-digit",
+            month: "short",
+            year: "numeric",
+          }),
           raised: true,
           emailed: true,
         };

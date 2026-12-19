@@ -164,7 +164,7 @@ function buildInitialWorkspace(booking: any): DealExecutionWorkspace {
     tdsForm16BVerified: false,
     gstReconciled: false,
     ifmsCorpusCleared: false,
-    stampDutyPercent: 6,
+    stampDutyPercent: 7,
     registrationFeePercent: 1,
     stampDutyChallanNo: "",
     sroOfficeName: "Sub-Registrar Office, Jaipur",

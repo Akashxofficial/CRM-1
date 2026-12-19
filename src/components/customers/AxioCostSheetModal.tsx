@@ -70,6 +70,23 @@ export function AxioCostSheetModal({
     const win = window.open("", "_blank");
     if (!win) return;
 
+    const now = new Date();
+    const generatedDate = now.toLocaleDateString("en-IN", {
+      day: "2-digit",
+      month: "short",
+      year: "numeric",
+    });
+    const plus45Date = new Date(now.getTime() + 45 * 24 * 60 * 60 * 1000).toLocaleDateString("en-IN", {
+      day: "2-digit",
+      month: "short",
+      year: "numeric",
+    });
+    const stampDuty7Percent = Math.round(breakdown.agreementValue * 0.07);
+    const tds1Percent = Math.round(breakdown.agreementValue * 0.01);
+    const origin = window.location.origin;
+    const urbangaonLogoUrl = `${origin}/logos/urbangaon-logo.jpg?v=2`;
+    const axioLogoUrl = `${origin}/logos/axio-logo.jpg?v=2`;
+
     const addRowsHtml = breakdown.additionalCosts
       .map(
         (r) => `
@@ -85,25 +102,22 @@ export function AxioCostSheetModal({
 
     const clpRowsHtml = URBANGAON_AXIO_CLP_STAGES.map((st) => {
       const amt = Math.round((breakdown.agreementValue * st.percentage) / 100);
+      const dateHint =
+        st.srNo === 1
+          ? ` (${generatedDate})`
+          : st.srNo === 2
+          ? ` (Due by ${plus45Date})`
+          : "";
       return `
       <tr>
         <td style="padding:7px 10px;border:1px solid #e2e8f0;text-align:center;color:#64748b;font-weight:600;">${st.srNo}</td>
         <td style="padding:7px 10px;border:1px solid #e2e8f0;font-weight:600;color:#0f172a;">
-          ${st.stage}${st.extraNote ? `<br/><span style="font-size:11px;color:#047857;font-weight:700;">${st.extraNote}</span>` : ""}
+          ${st.stage}<span style="font-size:11px;color:#475569;font-weight:500;">${dateHint}</span>${st.extraNote ? `<br/><span style="font-size:11px;color:#047857;font-weight:700;">${st.extraNote}</span>` : ""}
         </td>
         <td style="padding:7px 10px;border:1px solid #e2e8f0;text-align:right;font-variant-numeric:tabular-nums;">${st.percentage}%</td>
         <td style="padding:7px 10px;border:1px solid #e2e8f0;text-align:right;font-weight:700;font-variant-numeric:tabular-nums;">${formatCurrency(amt)}${st.extraNote ? `<br/><span style="font-size:10px;color:#64748b;font-weight:600;">+ Extra + Stamp + GST</span>` : ""}</td>
       </tr>`;
     }).join("");
-
-    const generatedDate = new Date().toLocaleDateString("en-IN", {
-      day: "2-digit",
-      month: "short",
-      year: "numeric",
-    });
-    const origin = window.location.origin;
-    const urbangaonLogoUrl = `${origin}/logos/urbangaon-logo.jpg?v=2`;
-    const axioLogoUrl = `${origin}/logos/axio-logo.jpg?v=2`;
 
     win.document.write(`
       <!DOCTYPE html>
@@ -217,7 +231,8 @@ export function AxioCostSheetModal({
               color: #1e40af;
               margin: 20px 0 8px;
             }
-            table { width: 100%; border-collapse: collapse; font-size: 12px; }
+            table { width: 100%; border-collapse: collapse; font-size: 12px; page-break-inside: auto; }
+            tr { page-break-inside: avoid; break-inside: avoid; }
             th {
               background: #f0f6ff;
               padding: 8px 10px;
@@ -226,6 +241,30 @@ export function AxioCostSheetModal({
               font-size: 11px;
               text-transform: uppercase;
               color: #1e40af;
+              white-space: nowrap;
+            }
+            td.num { white-space: nowrap; }
+            .terms-box {
+              margin-top: 16px;
+              padding: 14px 18px;
+              border-radius: 10px;
+              background: #f0f6ff;
+              border: 1px solid #bfdbfe;
+              font-size: 11px;
+              color: #1e3a8a;
+              line-height: 1.55;
+              page-break-inside: avoid;
+              break-inside: avoid;
+            }
+            .terms-list {
+              margin: 0;
+              padding-left: 18px;
+            }
+            .terms-list li {
+              margin-bottom: 4px;
+            }
+            .terms-list li:last-child {
+              margin-bottom: 0;
             }
             .grand {
               margin-top: 16px;
@@ -348,8 +387,22 @@ export function AxioCostSheetModal({
                   </tr>
                 </tbody>
               </table>
-              <div style="margin-top:14px;padding:10px 14px;border-radius:10px;background:#f0f6ff;border:1px solid #bfdbfe;font-size:11.5px;color:#1e3a8a;line-height:1.5;">
-                <strong>Payment Terms Note:</strong> When demand is raised according to CLP, the amount must be deposited within 30 days. After 30 days, interest will be applicable.
+              <div class="terms-box">
+                <div style="font-weight:800;text-transform:uppercase;letter-spacing:0.03em;margin-bottom:6px;color:#1e40af;">Terms &amp; Conditions</div>
+                <ol class="terms-list">
+                  <li>Pricelist R3 w.e.f <strong>${generatedDate}</strong>.</li>
+                  <li>Stamp Duty Charges @ <strong>7%</strong> (Approximate of <strong>${formatCurrency(stampDuty7Percent)}/-</strong>) of Total Sale Value (${formatCurrency(breakdown.agreementValue)}) shall be paid by the Client as per the present government norms. Charges are as per prevailing rates and subject to change.</li>
+                  <li>Goods and Services Tax (GST), Development and Infrastructure Works are as per the prevailing rates and subject to change.</li>
+                  <li>Delayed payment interest charged would attract additional applicable GST.</li>
+                  <li>1% TDS (Approximate of <strong>${formatCurrency(tds1Percent)}/-</strong>) under Section 194-IA of the Income Tax Act is to be deducted by the Client and paid to the Income Tax Department by giving due credit to <strong>UrbanGaon</strong>.</li>
+                  <li>Registration and Stamp Duty charges to be paid by the Customer at the time of execution of Sale Deed as per prevailing rates.</li>
+                  <li>Demand note for payment will be on the basis of completion of the milestone attributed to the particular Unit. Check the construction status for payment dues.</li>
+                  <li>Any other statutory charges which may be imposed by the authorities in future from time to time will also be payable by the Customer.</li>
+                  <li>Basic Value is inclusive of dedicated car parking allocation as per unit configuration (1 BHK / Studio / Penthouse allotment terms).</li>
+                  <li>Electricity consumption deposit as mentioned in the agreement will be collected along with the Final Payment Request.</li>
+                  <li>When demand is raised according to CLP, the amount must be deposited within 30 days. After 30 days, interest will be applicable.</li>
+                  <li>This Pricelist supersedes all previous Pricelists.</li>
+                </ol>
               </div>
             </div>
           </div>
