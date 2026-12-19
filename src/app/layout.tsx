@@ -1,25 +1,11 @@
 import type { Metadata, Viewport } from "next";
-import { Plus_Jakarta_Sans, Titillium_Web, JetBrains_Mono } from "next/font/google";
+import { Titillium_Web } from "next/font/google";
 import "./globals.css";
-
-const plusJakartaSans = Plus_Jakarta_Sans({
-  subsets: ["latin"],
-  weight: ["400", "500", "600", "700", "800"],
-  variable: "--font-sans",
-  display: "swap",
-});
 
 const titilliumWeb = Titillium_Web({
   subsets: ["latin"],
-  weight: ["400", "600", "700", "900"],
+  weight: ["300", "400", "600", "700"],
   variable: "--font-titillium",
-  display: "swap",
-});
-
-const jetBrainsMono = JetBrains_Mono({
-  subsets: ["latin"],
-  weight: ["400", "500", "600", "700"],
-  variable: "--font-mono",
   display: "swap",
 });
 
@@ -61,16 +47,13 @@ export default function RootLayout({
   children: React.ReactNode;
 }>) {
   return (
-    <html
-      lang="en"
-      className={`${plusJakartaSans.variable} ${titilliumWeb.variable} ${jetBrainsMono.variable}`}
-    >
+    <html lang="en" className={titilliumWeb.variable}>
       <head>
         <link rel="icon" href="/urbangaon-icon.png" sizes="any" />
         <link rel="shortcut icon" href="/urbangaon-icon.png" />
         <link rel="apple-touch-icon" href="/urbangaon-icon.png" />
       </head>
-      <body className={`${plusJakartaSans.className} antialiased bg-[#F6F8FB] text-slate-900 min-h-screen selection:bg-[#3B8CFF]/20 selection:text-[#1A57BD]`}>
+      <body className={`${titilliumWeb.className} antialiased bg-[#F8FAFC] text-slate-900 min-h-screen selection:bg-[#3B8CFF]/20 selection:text-[#1A57BD]`}>
         <Suspense fallback={null}>
           <TopProgressBar />
         </Suspense>

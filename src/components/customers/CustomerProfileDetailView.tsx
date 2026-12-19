@@ -159,31 +159,22 @@ const PAYMENT_PLAN_CONFIGS: Record<
   },
 };
 
-const AXIO_CLP_STAGES: { index: number; title: string; pct: number }[] = [
-  { index: 1, title: "At the time of Booking", pct: 10 },
-  { index: 2, title: "45 Days from Booking", pct: 5 },
-  { index: 3, title: "At Commencement of work", pct: 5 },
-  { index: 4, title: "On Completion of Foundation work", pct: 5 },
-  { index: 5, title: "On Casting of Stilt Floor roof", pct: 5 },
-  { index: 6, title: "On Casting of 1st Floor roof", pct: 5 },
-  { index: 7, title: "On Casting of 2nd Floor roof", pct: 5 },
-  { index: 8, title: "On Casting of 3rd Floor roof", pct: 5 },
-  { index: 9, title: "On Casting of 4th Floor roof", pct: 5 },
-  { index: 10, title: "On Casting of 5th Floor roof", pct: 5 },
-  { index: 11, title: "On Casting of 6th Floor roof", pct: 5 },
-  { index: 12, title: "On Casting of 7th Floor roof", pct: 5 },
-  { index: 13, title: "On Casting of 8th Floor roof", pct: 5 },
-  { index: 14, title: "On Casting of 9th Floor roof", pct: 5 },
-  { index: 15, title: "On Casting of 10th Floor roof", pct: 2.5 },
-  { index: 16, title: "On Casting of 11th Floor roof", pct: 2.5 },
-  { index: 17, title: "On Casting of 12th Floor roof", pct: 2.5 },
-  { index: 18, title: "On Casting of 13th Floor roof", pct: 2.5 },
-  { index: 19, title: "On Casting of 14th Floor roof", pct: 2.5 },
-  { index: 20, title: "On Casting of 15th Floor roof", pct: 2.5 },
-  { index: 21, title: "On Casting of 16th Floor roof", pct: 2.5 },
-  { index: 22, title: "On Casting of 17th Floor roof", pct: 2.5 },
-  { index: 23, title: "On Casting of 18th Floor roof", pct: 2.5 },
-  { index: 24, title: "On Casting of 19th Floor roof", pct: 2.5 },
+const AXIO_CLP_STAGES: { index: number; title: string; pct: number; extraNote?: string }[] = [
+  { index: 1, title: "At the Time of Booking", pct: 10 },
+  { index: 2, title: "45 Days of Booking", pct: 10 },
+  { index: 3, title: "On Casting of Stilt Floor", pct: 10 },
+  { index: 4, title: "On Casting of 5th Floor", pct: 10 },
+  { index: 5, title: "On Casting of 10th Floor", pct: 10 },
+  { index: 6, title: "On Casting of 14th Floor", pct: 10 },
+  { index: 7, title: "On Casting of 18th Floor", pct: 10 },
+  { index: 8, title: "On Casting of External Plaster", pct: 10 },
+  { index: 9, title: "On Casting of Interior Work", pct: 10 },
+  {
+    index: 10,
+    title: "30 Days Before Possession (+ Extra Charges + Stamp Duty + GST)",
+    pct: 10,
+    extraNote: "+ Extra Charges + Stamp Duty + GST",
+  },
 ];
 
 interface CoOwnerEntry {
@@ -293,14 +284,14 @@ export function CustomerProfileDetailView({
       initialCustomer?.nomineeName;
     return hasInitial
       ? [
-          {
-            id: "co-1",
-            coOwnerName: initialCustomer?.coOwnerName || "",
-            secondaryContact:
-              initialCustomer?.secondaryContact || initialCustomer?.secondaryPhone || "",
-            nomineeName: initialCustomer?.nomineeName || "",
-          },
-        ]
+        {
+          id: "co-1",
+          coOwnerName: initialCustomer?.coOwnerName || "",
+          secondaryContact:
+            initialCustomer?.secondaryContact || initialCustomer?.secondaryPhone || "",
+          nomineeName: initialCustomer?.nomineeName || "",
+        },
+      ]
       : [];
   });
   const [modalCoOwnerName, setModalCoOwnerName] = useState("");
@@ -431,7 +422,7 @@ export function CustomerProfileDetailView({
   const [isSavingFollowUp, setIsSavingFollowUp] = useState(false);
   const [timelineTab, setTimelineTab] = useState<"ALL" | "CALLS" | "SITE_VISITS" | "FOLLOWUPS">("ALL");
 
-  const storageKey = `urbangaon_payment_plan_v3_${customer.id}`;
+  const storageKey = `urbangaon_payment_plan_v4_${customer.id}`;
   const planTypeStorageKey = `urbangaon_payment_plan_type_v2_${customer.id}`;
   const costSheetStorageKey = `urbangaon_axio_cost_sheet_v1_${customer.id}`;
   const activityStorageKey = `urbangaon_customer_activity_v1_${customer.id}`;
@@ -478,8 +469,8 @@ export function CustomerProfileDetailView({
           nextAmount > 0 && remaining === 0
             ? "Paid"
             : currentPaid > 0
-            ? "Partial"
-            : "Unpaid";
+              ? "Partial"
+              : "Unpaid";
 
         return {
           ...m,
@@ -534,8 +525,8 @@ export function CustomerProfileDetailView({
           nextAmount > 0 && remaining === 0
             ? "Paid"
             : currentPaid > 0
-            ? "Partial"
-            : "Unpaid";
+              ? "Partial"
+              : "Unpaid";
 
         return {
           ...m,
@@ -826,12 +817,12 @@ export function CustomerProfileDetailView({
       const next = coOwnerEntries.map((item) =>
         item.id === editingCoOwnerId
           ? {
-              ...item,
-              coOwnerName,
-              secondaryContact,
-              nomineeName,
-              photoUrl: modalCoOwnerPhoto,
-            }
+            ...item,
+            coOwnerName,
+            secondaryContact,
+            nomineeName,
+            photoUrl: modalCoOwnerPhoto,
+          }
           : item
       );
       persistCoOwners(next);
@@ -1045,8 +1036,8 @@ export function CustomerProfileDetailView({
     timelineTab === "CALLS"
       ? activities.filter((a) => a.type === "CALL" || a.type === "WHATSAPP")
       : timelineTab === "SITE_VISITS"
-      ? activities.filter((a) => a.type === "SITE_VISIT")
-      : activities;
+        ? activities.filter((a) => a.type === "SITE_VISIT")
+        : activities;
 
   useEffect(() => {
     try {
@@ -1214,11 +1205,11 @@ export function CustomerProfileDetailView({
       prev.map((m) =>
         m.id === emailingMilestone.id
           ? {
-              ...m,
-              emailed: true,
-              raised: true,
-              dueDate: m.dueDate || dueDate,
-            }
+            ...m,
+            emailed: true,
+            raised: true,
+            dueDate: m.dueDate || dueDate,
+          }
           : m
       )
     );
@@ -1272,23 +1263,23 @@ export function CustomerProfileDetailView({
       nextAmount > 0 && nextDue === 0
         ? "Paid"
         : nextPaid > 0
-        ? "Partial"
-        : "Unpaid";
+          ? "Partial"
+          : "Unpaid";
 
     setMilestones((prev) =>
       prev.map((m) =>
         m.id === editingMilestone.id
           ? {
-              ...m,
-              title: editMilestoneTitle.trim() || m.title,
-              amount: nextAmount,
-              paidAmount: nextPaid > 0 ? nextPaid : undefined,
-              dueAmount: nextPaid > 0 || nextStatus === "Partial" ? nextDue : undefined,
-              dueDate: editMilestoneDueDate.trim() || undefined,
-              raised: editMilestoneRaised,
-              emailed: editMilestoneEmailed,
-              status: nextStatus,
-            }
+            ...m,
+            title: editMilestoneTitle.trim() || m.title,
+            amount: nextAmount,
+            paidAmount: nextPaid > 0 ? nextPaid : undefined,
+            dueAmount: nextPaid > 0 || nextStatus === "Partial" ? nextDue : undefined,
+            dueDate: editMilestoneDueDate.trim() || undefined,
+            raised: editMilestoneRaised,
+            emailed: editMilestoneEmailed,
+            status: nextStatus,
+          }
           : m
       )
     );
@@ -1633,11 +1624,10 @@ export function CustomerProfileDetailView({
                         <div>
                           <span className="text-[11px] text-slate-400 block mb-0.5">Co-Owner Name</span>
                           <span
-                            className={`text-xs block ${
-                              entry.coOwnerName
+                            className={`text-xs block ${entry.coOwnerName
                                 ? "font-bold text-slate-900"
                                 : "font-medium text-slate-400"
-                            }`}
+                              }`}
                           >
                             {entry.coOwnerName || "Not added"}
                           </span>
@@ -1645,11 +1635,10 @@ export function CustomerProfileDetailView({
                         <div>
                           <span className="text-[11px] text-slate-400 block mb-0.5">Secondary Contact</span>
                           <span
-                            className={`text-xs block ${
-                              entry.secondaryContact
+                            className={`text-xs block ${entry.secondaryContact
                                 ? "font-bold text-slate-900"
                                 : "font-medium text-slate-400"
-                            }`}
+                              }`}
                           >
                             {entry.secondaryContact || "Not added"}
                           </span>
@@ -1657,11 +1646,10 @@ export function CustomerProfileDetailView({
                         <div>
                           <span className="text-[11px] text-slate-400 block mb-0.5">Nominee Name</span>
                           <span
-                            className={`text-xs block ${
-                              entry.nomineeName
+                            className={`text-xs block ${entry.nomineeName
                                 ? "font-bold text-slate-900"
                                 : "font-medium text-slate-400"
-                            }`}
+                              }`}
                           >
                             {entry.nomineeName || "Not added"}
                           </span>
@@ -1864,11 +1852,10 @@ export function CustomerProfileDetailView({
               <div>
                 <span className="text-xs text-slate-400 block mb-0.5">Correspondence Address</span>
                 <span
-                  className={`text-xs block leading-relaxed ${
-                    customer.correspondenceAddress
+                  className={`text-xs block leading-relaxed ${customer.correspondenceAddress
                       ? "font-bold text-slate-900"
                       : "font-medium text-slate-400"
-                  }`}
+                    }`}
                 >
                   {customer.correspondenceAddress || "Not added"}
                 </span>
@@ -1876,11 +1863,10 @@ export function CustomerProfileDetailView({
               <div>
                 <span className="text-xs text-slate-400 block mb-0.5">Permanent Address</span>
                 <span
-                  className={`text-xs block leading-relaxed ${
-                    customer.permanentAddress
+                  className={`text-xs block leading-relaxed ${customer.permanentAddress
                       ? "font-bold text-slate-900"
                       : "font-medium text-slate-400"
-                  }`}
+                    }`}
                 >
                   {customer.permanentAddress || "Not added"}
                 </span>
@@ -2013,11 +1999,10 @@ export function CustomerProfileDetailView({
                       type="button"
                       onClick={() => setPayingMilestone(m)}
                       disabled={m.status === "Paid"}
-                      className={`px-3 py-1 rounded-lg border font-bold text-xs flex items-center gap-1 transition shadow-2xs ${
-                        m.status === "Paid"
+                      className={`px-3 py-1 rounded-lg border font-bold text-xs flex items-center gap-1 transition shadow-2xs ${m.status === "Paid"
                           ? "bg-emerald-100/70 text-emerald-700 border-emerald-200 cursor-default opacity-80"
                           : "bg-emerald-50 hover:bg-emerald-100 text-emerald-700 border-emerald-200/80 cursor-pointer"
-                      }`}
+                        }`}
                     >
                       {m.status === "Paid" ? (
                         <>
@@ -2036,11 +2021,10 @@ export function CustomerProfileDetailView({
                     <button
                       type="button"
                       onClick={() => handleOpenEmailModal(m)}
-                      className={`p-1.5 rounded-lg transition cursor-pointer ${
-                        m.emailed
+                      className={`p-1.5 rounded-lg transition cursor-pointer ${m.emailed
                           ? "text-emerald-600 bg-emerald-50/70 hover:bg-emerald-100"
                           : "text-slate-400 hover:text-slate-700 hover:bg-slate-100"
-                      }`}
+                        }`}
                       title={m.emailed ? "Resend Demand Email" : "Send Demand Email"}
                     >
                       <Mail className="w-3.5 h-3.5" />
@@ -2050,11 +2034,10 @@ export function CustomerProfileDetailView({
                     <button
                       type="button"
                       onClick={() => handleRaiseDemandLetter(m)}
-                      className={`p-1.5 rounded-lg transition cursor-pointer ${
-                        m.raised
+                      className={`p-1.5 rounded-lg transition cursor-pointer ${m.raised
                           ? "text-amber-600 bg-amber-50 hover:bg-amber-100"
                           : "text-amber-500 hover:text-amber-700 hover:bg-amber-50"
-                      }`}
+                        }`}
                       title={m.raised ? "View / Print Demand Letter" : "Raise Demand Letter"}
                     >
                       <Send className="w-3.5 h-3.5" />
@@ -2082,6 +2065,11 @@ export function CustomerProfileDetailView({
                   </div>
                 </div>
               ))}
+            </div>
+
+            {/* CLP 30-Day Demand & Interest Terms Note */}
+            <div className="px-3.5 py-2.5 rounded-xl bg-amber-50/80 border border-amber-200/80 text-[11px] text-amber-900 leading-relaxed">
+              <strong>Payment Terms Note:</strong> When demand is raised according to CLP, the amount must be deposited within 30 days. After 30 days, interest will be applicable.
             </div>
 
             {/* Bottom Actions: Add Demand Letter & Generate Plan */}
@@ -2141,11 +2129,10 @@ export function CustomerProfileDetailView({
                         ? `${tag} — Uploaded (click to replace file)`
                         : `${tag} — Missing (click to browse & upload)`
                     }
-                    className={`px-3 py-1.5 text-[11px] font-semibold rounded-xl border transition cursor-pointer inline-flex items-center gap-1.5 select-none active:scale-95 ${
-                      uploaded
+                    className={`px-3 py-1.5 text-[11px] font-semibold rounded-xl border transition cursor-pointer inline-flex items-center gap-1.5 select-none active:scale-95 ${uploaded
                         ? "bg-emerald-50 hover:bg-emerald-100 text-emerald-700 border-emerald-300"
                         : "bg-rose-50 hover:bg-rose-100 text-rose-700 border-rose-200"
-                    }`}
+                      }`}
                   >
                     {uploaded ? (
                       <CheckCircle2 className="w-3.5 h-3.5 text-emerald-600 flex-shrink-0" />
@@ -2248,9 +2235,8 @@ export function CustomerProfileDetailView({
                   onChange={(e) =>
                     handleCustomerDealStageChange(e.target.value as DealStageKey)
                   }
-                  className={`w-full px-2.5 py-1.5 text-[11px] font-bold rounded-xl border cursor-pointer focus:outline-none ${
-                    getDealStageMeta(customerDealStage).badgeClass
-                  }`}
+                  className={`w-full px-2.5 py-1.5 text-[11px] font-bold rounded-xl border cursor-pointer focus:outline-none ${getDealStageMeta(customerDealStage).badgeClass
+                    }`}
                 >
                   {DEAL_STAGES.map((st) => (
                     <option key={st.key} value={st.key}>
@@ -2267,17 +2253,21 @@ export function CustomerProfileDetailView({
 
           {/* 2. Unit & Cost Sheet Card (Synced with Area_Statement_Axio.xlsx) */}
           <div className="p-5 rounded-2xl bg-white border border-slate-200/90 shadow-2xs space-y-3.5">
+            {/* Sorted Unit Summary */}
             <div className="flex items-center justify-between gap-2">
               <div>
                 <h2 className="text-sm font-bold text-slate-900 font-heading">Unit &amp; Cost Sheet</h2>
                 <span className="text-[10px] font-semibold text-emerald-600">
                   Synced · Axio Area Statement
-                </span>
+                  <span className="text-[10px] font-semibold text-[#3B8CFF]">
+                    Axio Area Statement
+                  </span>
               </div>
               <button
                 type="button"
                 onClick={() => setIsCostSheetModalOpen(true)}
                 className="px-2.5 py-1 text-[11px] font-bold rounded-lg bg-blue-50 hover:bg-blue-100 text-[#3B8CFF] border border-blue-200/70 flex items-center gap-1 transition cursor-pointer"
+                className="px-2.5 py-1 text-[11px] font-bold rounded-lg bg-[#F0F6FF] hover:bg-blue-100 text-[#3B8CFF] border border-blue-200/80 flex items-center gap-1 transition cursor-pointer"
               >
                 <FileText className="w-3 h-3" />
                 <span>Select / View</span>
@@ -2321,1032 +2311,1033 @@ export function CustomerProfileDetailView({
               <div className="px-2.5 py-1.5 rounded-lg bg-emerald-50/70 border border-emerald-100 flex items-center justify-between">
                 <span className="text-emerald-700 font-medium">SBUA</span>
                 <span className="font-bold text-emerald-900">{axioCostSheet.unit.sbuaSqft} ft²</span>
+                <div className="px-2.5 py-1.5 rounded-lg bg-[#F0F6FF] border border-blue-100 flex items-center justify-between">
+                  <span className="text-[#2570E8] font-medium">SBUA</span>
+                  <span className="font-bold text-slate-900">{axioCostSheet.unit.sbuaSqft} ft²</span>
+                </div>
+                <div className="px-2.5 py-1.5 rounded-lg bg-slate-50 border border-slate-100 flex items-center justify-between">
+                  <span className="text-slate-400">Balcony</span>
+                  <span className="font-bold text-slate-800">{axioCostSheet.unit.balconySqft} ft²</span>
+                </div>
               </div>
-              <div className="px-2.5 py-1.5 rounded-lg bg-slate-50 border border-slate-100 flex items-center justify-between">
-                <span className="text-slate-400">Balcony</span>
-                <span className="font-bold text-slate-800">{axioCostSheet.unit.balconySqft} ft²</span>
-              </div>
-            </div>
 
-            {/* Sorted Price Breakup */}
-            <div className="space-y-1.5 pt-2.5 border-t border-slate-100 text-xs tabular-nums">
-              <div className="flex items-center justify-between text-slate-600">
-                <span className="text-slate-400">Basic Value (BV)</span>
-                <span className="font-semibold text-slate-800">
-                  {formatCurrency(axioCostSheet.basicValue)}
-                </span>
-              </div>
-              <div className="flex items-center justify-between text-slate-600">
-                <span className="text-slate-400">
-                  Total PLC ({axioCostSheet.totalPlcPercent}%)
-                </span>
-                <span className="font-semibold text-slate-800">
-                  {formatCurrency(axioCostSheet.totalPlcAmount)}
-                </span>
-              </div>
-              <div className="flex items-center justify-between text-slate-600">
-                <span className="text-slate-500 font-semibold">Agreement Value</span>
-                <span className="font-bold text-emerald-700">
-                  {formatCurrency(totalPlan)}
-                </span>
-              </div>
-              <div className="flex items-center justify-between text-slate-600">
-                <span className="text-slate-400">Additional + GST</span>
-                <span className="font-semibold text-slate-800">
-                  {formatCurrency(axioCostSheet.totalAdditionalCost)}
-                </span>
-              </div>
-              <div className="pt-2 mt-1 border-t border-slate-200/80 flex items-center justify-between">
-                <span className="font-bold text-slate-900">Grand Total</span>
-                <span className="font-extrabold text-slate-900 text-sm font-heading">
-                  {formatCurrency(totalPlan + axioCostSheet.totalAdditionalCost)}
-                </span>
-              </div>
-            </div>
-          </div>
-
-          {/* 3. Post-Sale Checklist Card */}
-          <div className="p-5 rounded-2xl bg-white border border-slate-200/90 shadow-2xs space-y-4">
-            <h2 className="text-sm font-bold text-slate-900 font-heading">Post-Sale Checklist</h2>
-
-            {/* Progress bar */}
-            <div>
-              <div className="text-xs text-slate-500 font-medium mb-1.5">
-                {completedCount} of {totalChecklist} completed
-              </div>
-              <div className="w-full h-1.5 bg-slate-100 rounded-full overflow-hidden">
-                <div
-                  className="h-full bg-emerald-500 transition-all duration-300 rounded-full"
-                  style={{ width: `${(completedCount / totalChecklist) * 100}%` }}
-                />
-              </div>
-            </div>
-
-            {/* Checklist Items */}
-            <div className="space-y-3 pt-1">
-              {checklist.map((item) => (
-                <div
-                  key={item.id}
-                  onClick={() => toggleChecklistItem(item.id)}
-                  className="flex items-start justify-between gap-2 text-xs group cursor-pointer"
-                >
-                  <div className="flex items-start gap-2.5">
-                    {item.completed ? (
-                      <CheckCircle2 className="w-4 h-4 text-emerald-500 flex-shrink-0 mt-0.5" />
-                    ) : (
-                      <Circle className="w-4 h-4 text-slate-300 group-hover:text-slate-400 flex-shrink-0 mt-0.5" />
-                    )}
-                    <span
-                      className={`leading-tight font-medium ${
-                        item.completed
-                          ? "text-slate-400 line-through"
-                          : "text-slate-800 group-hover:text-slate-900"
-                      }`}
-                    >
-                      {item.title}
+              {/* Sorted Price Breakup */}
+              <div className="space-y-1.5 pt-2.5 border-t border-slate-100 text-xs tabular-nums">
+                <div className="flex items-center justify-between text-slate-600">
+                  <span className="text-slate-400">Basic Value (BV)</span>
+                  <span className="font-semibold text-slate-800">
+                    {formatCurrency(axioCostSheet.basicValue)}
+                  </span>
+                </div>
+                <div className="flex items-center justify-between text-slate-600">
+                  <span className="text-slate-400">
+                    Total PLC ({axioCostSheet.totalPlcPercent}%)
+                  </span>
+                  <span className="font-semibold text-slate-800">
+                    {formatCurrency(axioCostSheet.totalPlcAmount)}
+                  </span>
+                </div>
+                <div className="flex items-center justify-between text-slate-600">
+                  <span className="text-slate-500 font-semibold">Agreement Value</span>
+                  <span className="font-bold text-emerald-700">
+                    <span className="font-bold text-[#3B8CFF]">
+                      {formatCurrency(totalPlan)}
                     </span>
+                </div>
+                <div className="flex items-center justify-between text-slate-600">
+                  <span className="text-slate-400">Additional + GST</span>
+                  <span className="font-semibold text-slate-800">
+                    {formatCurrency(axioCostSheet.totalAdditionalCost)}
+                  </span>
+                </div>
+                <div className="pt-2 mt-1 border-t border-slate-200/80 flex items-center justify-between">
+                  <span className="font-bold text-slate-900">Grand Total</span>
+                  <span className="font-extrabold text-slate-900 text-sm font-heading">
+                    {formatCurrency(totalPlan + axioCostSheet.totalAdditionalCost)}
+                  </span>
+                </div>
+              </div>
+            </div>
+
+            {/* 3. Post-Sale Checklist Card */}
+            <div className="p-5 rounded-2xl bg-white border border-slate-200/90 shadow-2xs space-y-4">
+              <h2 className="text-sm font-bold text-slate-900 font-heading">Post-Sale Checklist</h2>
+
+              {/* Progress bar */}
+              <div>
+                <div className="text-xs text-slate-500 font-medium mb-1.5">
+                  {completedCount} of {totalChecklist} completed
+                </div>
+                <div className="w-full h-1.5 bg-slate-100 rounded-full overflow-hidden">
+                  <div
+                    className="h-full bg-emerald-500 transition-all duration-300 rounded-full"
+                    style={{ width: `${(completedCount / totalChecklist) * 100}%` }}
+                  />
+                </div>
+              </div>
+
+              {/* Checklist Items */}
+              <div className="space-y-3 pt-1">
+                {checklist.map((item) => (
+                  <div
+                    key={item.id}
+                    onClick={() => toggleChecklistItem(item.id)}
+                    className="flex items-start justify-between gap-2 text-xs group cursor-pointer"
+                  >
+                    <div className="flex items-start gap-2.5">
+                      {item.completed ? (
+                        <CheckCircle2 className="w-4 h-4 text-emerald-500 flex-shrink-0 mt-0.5" />
+                      ) : (
+                        <Circle className="w-4 h-4 text-slate-300 group-hover:text-slate-400 flex-shrink-0 mt-0.5" />
+                      )}
+                      <span
+                        className={`leading-tight font-medium ${item.completed
+                            ? "text-slate-400 line-through"
+                            : "text-slate-800 group-hover:text-slate-900"
+                          }`}
+                      >
+                        {item.title}
+                      </span>
+                    </div>
+
+                    {item.date && (
+                      <span className="text-[11px] text-slate-400 font-normal whitespace-nowrap">
+                        {item.date}
+                      </span>
+                    )}
+                  </div>
+                ))}
+              </div>
+            </div>
+
+            {/* 4. Quick Call / Activity Log Card (Right Column below Post-Sale Checklist) */}
+            <div className="p-5 rounded-2xl bg-white border border-slate-200/90 shadow-2xs space-y-3.5">
+              <div className="flex items-center justify-between gap-2">
+                <div className="flex items-center gap-2 min-w-0">
+                  <PhoneCall className="w-4 h-4 text-[#3B8CFF] flex-shrink-0" />
+                  <h2 className="text-sm font-bold text-slate-900 font-heading truncate">
+                    Quick Call / Activity Log
+                  </h2>
+                </div>
+                <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-slate-100 text-slate-600 flex-shrink-0">
+                  {activities.length}
+                </span>
+              </div>
+
+              {/* Synced Activity & Follow-Up Timeline */}
+              {activities.length === 0 && followUpTasks.length === 0 ? (
+                <p className="text-xs text-slate-400 py-4 text-center">
+                  No call or activity logs synced yet.
+                </p>
+              ) : (
+                <div className="space-y-2.5">
+                  <div className="flex items-center gap-1 flex-wrap">
+                    {[
+                      { key: "ALL", label: `All (${activities.length})` },
+                      {
+                        key: "CALLS",
+                        label: `Calls (${activities.filter((a) => a.type === "CALL" || a.type === "WHATSAPP").length})`,
+                      },
+                      {
+                        key: "SITE_VISITS",
+                        label: `Site Visits (${activities.filter((a) => a.type === "SITE_VISIT").length})`,
+                      },
+                      { key: "FOLLOWUPS", label: `Follow-Ups (${pendingFollowUps.length})` },
+                    ].map((tab) => (
+                      <button
+                        key={tab.key}
+                        type="button"
+                        onClick={() => setTimelineTab(tab.key as any)}
+                        className={`px-2 py-1 rounded-lg text-[11px] font-semibold transition cursor-pointer ${timelineTab === tab.key
+                            ? "bg-slate-100 text-slate-900"
+                            : "text-slate-500 hover:text-slate-800"
+                          }`}
+                      >
+                        {tab.label}
+                      </button>
+                    ))}
                   </div>
 
-                  {item.date && (
-                    <span className="text-[11px] text-slate-400 font-normal whitespace-nowrap">
-                      {item.date}
-                    </span>
-                  )}
-                </div>
-              ))}
-            </div>
-          </div>
-
-          {/* 4. Quick Call / Activity Log Card (Right Column below Post-Sale Checklist) */}
-          <div className="p-5 rounded-2xl bg-white border border-slate-200/90 shadow-2xs space-y-3.5">
-            <div className="flex items-center justify-between gap-2">
-              <div className="flex items-center gap-2 min-w-0">
-                <PhoneCall className="w-4 h-4 text-[#3B8CFF] flex-shrink-0" />
-                <h2 className="text-sm font-bold text-slate-900 font-heading truncate">
-                  Quick Call / Activity Log
-                </h2>
-              </div>
-              <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-slate-100 text-slate-600 flex-shrink-0">
-                {activities.length}
-              </span>
-            </div>
-
-            {/* Synced Activity & Follow-Up Timeline */}
-            {activities.length === 0 && followUpTasks.length === 0 ? (
-              <p className="text-xs text-slate-400 py-4 text-center">
-                No call or activity logs synced yet.
-              </p>
-            ) : (
-              <div className="space-y-2.5">
-                <div className="flex items-center gap-1 flex-wrap">
-                  {[
-                    { key: "ALL", label: `All (${activities.length})` },
-                    {
-                      key: "CALLS",
-                      label: `Calls (${activities.filter((a) => a.type === "CALL" || a.type === "WHATSAPP").length})`,
-                    },
-                    {
-                      key: "SITE_VISITS",
-                      label: `Site Visits (${activities.filter((a) => a.type === "SITE_VISIT").length})`,
-                    },
-                    { key: "FOLLOWUPS", label: `Follow-Ups (${pendingFollowUps.length})` },
-                  ].map((tab) => (
-                    <button
-                      key={tab.key}
-                      type="button"
-                      onClick={() => setTimelineTab(tab.key as any)}
-                      className={`px-2 py-1 rounded-lg text-[11px] font-semibold transition cursor-pointer ${
-                        timelineTab === tab.key
-                          ? "bg-slate-100 text-slate-900"
-                          : "text-slate-500 hover:text-slate-800"
-                      }`}
-                    >
-                      {tab.label}
-                    </button>
-                  ))}
-                </div>
-
-                <div className="space-y-2 max-h-72 overflow-y-auto pr-1">
-                  {timelineTab === "FOLLOWUPS" ? (
-                    followUpTasks.length === 0 ? (
-                      <p className="text-[11px] text-slate-400 py-2">No follow-ups scheduled.</p>
-                    ) : (
-                      followUpTasks.map((task) => {
-                        const isDone = task.status === "COMPLETED";
-                        return (
-                          <div
-                            key={task.id}
-                            className="p-2.5 rounded-xl bg-slate-50/90 border border-slate-100 space-y-1"
-                          >
-                            <div className="flex items-start justify-between gap-2">
-                              <div className="flex items-start gap-2 min-w-0">
-                                <button
-                                  type="button"
-                                  onClick={() => !isDone && handleCompleteFollowUp(task.id)}
-                                  disabled={isDone}
-                                  className="mt-0.5 cursor-pointer disabled:cursor-default flex-shrink-0"
-                                  title={isDone ? "Completed" : "Mark Completed"}
-                                >
-                                  {isDone ? (
-                                    <CheckCircle2 className="w-3.5 h-3.5 text-emerald-500" />
-                                  ) : (
-                                    <Circle className="w-3.5 h-3.5 text-slate-300 hover:text-emerald-500" />
-                                  )}
-                                </button>
-                                <p
-                                  className={`text-xs font-semibold leading-snug break-words ${
-                                    isDone ? "text-slate-400 line-through" : "text-slate-800"
-                                  }`}
-                                >
-                                  {task.title}
-                                </p>
+                  <div className="space-y-2 max-h-72 overflow-y-auto pr-1">
+                    {timelineTab === "FOLLOWUPS" ? (
+                      followUpTasks.length === 0 ? (
+                        <p className="text-[11px] text-slate-400 py-2">No follow-ups scheduled.</p>
+                      ) : (
+                        followUpTasks.map((task) => {
+                          const isDone = task.status === "COMPLETED";
+                          return (
+                            <div
+                              key={task.id}
+                              className="p-2.5 rounded-xl bg-slate-50/90 border border-slate-100 space-y-1"
+                            >
+                              <div className="flex items-start justify-between gap-2">
+                                <div className="flex items-start gap-2 min-w-0">
+                                  <button
+                                    type="button"
+                                    onClick={() => !isDone && handleCompleteFollowUp(task.id)}
+                                    disabled={isDone}
+                                    className="mt-0.5 cursor-pointer disabled:cursor-default flex-shrink-0"
+                                    title={isDone ? "Completed" : "Mark Completed"}
+                                  >
+                                    {isDone ? (
+                                      <CheckCircle2 className="w-3.5 h-3.5 text-emerald-500" />
+                                    ) : (
+                                      <Circle className="w-3.5 h-3.5 text-slate-300 hover:text-emerald-500" />
+                                    )}
+                                  </button>
+                                  <p
+                                    className={`text-xs font-semibold leading-snug break-words ${isDone ? "text-slate-400 line-through" : "text-slate-800"
+                                      }`}
+                                  >
+                                    {task.title}
+                                  </p>
+                                </div>
                               </div>
+                              {task.description && (
+                                <p className="text-[11px] text-slate-500 pl-5 break-words">
+                                  {task.description}
+                                </p>
+                              )}
+                              <span className="text-[10px] font-medium text-slate-400 block pl-5">
+                                {formatDateTimeShort(task.dueDate)}
+                              </span>
                             </div>
-                            {task.description && (
-                              <p className="text-[11px] text-slate-500 pl-5 break-words">
-                                {task.description}
-                              </p>
-                            )}
-                            <span className="text-[10px] font-medium text-slate-400 block pl-5">
-                              {formatDateTimeShort(task.dueDate)}
+                          );
+                        })
+                      )
+                    ) : filteredTimelineActivities.length === 0 ? (
+                      <p className="text-[11px] text-slate-400 py-2">No matching activities yet.</p>
+                    ) : (
+                      filteredTimelineActivities.slice(0, 10).map((act) => (
+                        <div
+                          key={act.id}
+                          className="p-2.5 rounded-xl bg-slate-50/90 border border-slate-100 space-y-1"
+                        >
+                          <div className="flex items-center justify-between gap-2">
+                            <span className="px-1.5 py-0.5 rounded text-[9px] font-bold bg-white border border-slate-200 text-slate-700 truncate max-w-[120px]">
+                              {act.type}
+                            </span>
+                            <span className="text-[10px] text-slate-400 whitespace-nowrap">
+                              {formatDateTimeShort(act.createdAt)}
                             </span>
                           </div>
-                        );
-                      })
-                    )
-                  ) : filteredTimelineActivities.length === 0 ? (
-                    <p className="text-[11px] text-slate-400 py-2">No matching activities yet.</p>
-                  ) : (
-                    filteredTimelineActivities.slice(0, 10).map((act) => (
-                      <div
-                        key={act.id}
-                        className="p-2.5 rounded-xl bg-slate-50/90 border border-slate-100 space-y-1"
-                      >
-                        <div className="flex items-center justify-between gap-2">
-                          <span className="px-1.5 py-0.5 rounded text-[9px] font-bold bg-white border border-slate-200 text-slate-700 truncate max-w-[120px]">
-                            {act.type}
-                          </span>
-                          <span className="text-[10px] text-slate-400 whitespace-nowrap">
-                            {formatDateTimeShort(act.createdAt)}
-                          </span>
-                        </div>
-                        <p className="text-xs font-semibold text-slate-800 leading-snug break-words">
-                          {act.title}
-                        </p>
-                        {act.notes && (
-                          <p className="text-[11px] text-slate-500 break-words leading-relaxed">
-                            {act.notes}
+                          <p className="text-xs font-semibold text-slate-800 leading-snug break-words">
+                            {act.title}
                           </p>
-                        )}
-                        {act.performedBy?.name && (
-                          <span className="text-[10px] text-slate-400 font-medium block">
-                            By {act.performedBy.name}
-                          </span>
-                        )}
-                      </div>
-                    ))
-                  )}
+                          {act.notes && (
+                            <p className="text-[11px] text-slate-500 break-words leading-relaxed">
+                              {act.notes}
+                            </p>
+                          )}
+                          {act.performedBy?.name && (
+                            <span className="text-[10px] text-slate-400 font-medium block">
+                              By {act.performedBy.name}
+                            </span>
+                          )}
+                        </div>
+                      ))
+                    )}
+                  </div>
                 </div>
-              </div>
-            )}
+              )}
+            </div>
           </div>
         </div>
-      </div>
 
-      {/* Edit Customer Details Modal */}
-      {isEditingCustomer && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center p-3 sm:p-4 bg-slate-950/60 backdrop-blur-xs overflow-y-auto">
-          <div className="bg-white rounded-2xl p-4 sm:p-6 max-w-md w-full shadow-2xl border border-slate-200 animate-in zoom-in-95 max-h-[calc(100dvh-2rem)] overflow-y-auto">
-            <h3 className="text-base font-bold text-slate-900 mb-4">Edit Customer Details</h3>
-            <form onSubmit={handleSaveCustomerDetails} className="space-y-3.5">
-              <div>
-                <label className="block text-xs font-bold text-slate-700 mb-1">Full Name</label>
-                <input
-                  type="text"
-                  value={editName}
-                  onChange={(e) => setEditName(e.target.value)}
-                  className="w-full px-3 py-2 text-xs rounded-xl border border-slate-200 focus:outline-none focus:ring-2 focus:ring-[#3B8CFF]"
-                  required
-                />
-              </div>
-              <div>
-                <label className="block text-xs font-bold text-slate-700 mb-1">Phone Number</label>
-                <input
-                  type="text"
-                  value={editPhone}
-                  onChange={(e) => setEditPhone(e.target.value)}
-                  className="w-full px-3 py-2 text-xs rounded-xl border border-slate-200 focus:outline-none focus:ring-2 focus:ring-[#3B8CFF]"
-                  required
-                />
-              </div>
-              <div>
-                <label className="block text-xs font-bold text-slate-700 mb-1">Email Address</label>
-                <input
-                  type="email"
-                  value={editEmail}
-                  onChange={(e) => setEditEmail(e.target.value)}
-                  className="w-full px-3 py-2 text-xs rounded-xl border border-slate-200 focus:outline-none focus:ring-2 focus:ring-[#3B8CFF]"
-                  required
-                />
-              </div>
-              <div>
-                <label className="block text-xs font-bold text-slate-700 mb-1">Secondary Contact</label>
-                <input
-                  type="text"
-                  placeholder="e.g. +91 98765 43210"
-                  value={editSecondaryContact}
-                  onChange={(e) => setEditSecondaryContact(e.target.value)}
-                  className="w-full px-3 py-2 text-xs rounded-xl border border-slate-200 focus:outline-none focus:ring-2 focus:ring-[#3B8CFF]"
-                />
-              </div>
-              <div>
-                <label className="block text-xs font-bold text-slate-700 mb-1">Co-Owner Name</label>
-                <input
-                  type="text"
-                  placeholder="e.g. Mrs. Priya Gupta"
-                  value={editCoOwnerName}
-                  onChange={(e) => setEditCoOwnerName(e.target.value)}
-                  className="w-full px-3 py-2 text-xs rounded-xl border border-slate-200 focus:outline-none focus:ring-2 focus:ring-[#3B8CFF]"
-                />
-              </div>
-              <div>
-                <label className="block text-xs font-bold text-slate-700 mb-1">Nominee Name</label>
-                <input
-                  type="text"
-                  placeholder="e.g. Mr. Rohan Gupta"
-                  value={editNomineeName}
-                  onChange={(e) => setEditNomineeName(e.target.value)}
-                  className="w-full px-3 py-2 text-xs rounded-xl border border-slate-200 focus:outline-none focus:ring-2 focus:ring-[#3B8CFF]"
-                />
-              </div>
-              <div>
-                <label className="block text-xs font-bold text-slate-700 mb-1">Lead Source</label>
-                <input
-                  type="text"
-                  placeholder="e.g. Website, Channel Partner, Referral, Google Ads"
-                  value={editLeadSource}
-                  onChange={(e) => setEditLeadSource(e.target.value)}
-                  className="w-full px-3 py-2 text-xs rounded-xl border border-slate-200 focus:outline-none focus:ring-2 focus:ring-[#3B8CFF]"
-                />
-              </div>
-              <div>
-                <label className="block text-xs font-bold text-slate-700 mb-1">Assigned Sales Officer</label>
-                <input
-                  type="text"
-                  placeholder="e.g. Rahul Verma"
-                  value={editSalesOfficer}
-                  onChange={(e) => setEditSalesOfficer(e.target.value)}
-                  className="w-full px-3 py-2 text-xs rounded-xl border border-slate-200 focus:outline-none focus:ring-2 focus:ring-[#3B8CFF]"
-                />
-              </div>
-              <div>
-                <label className="block text-xs font-bold text-slate-700 mb-1">Lead Assignee</label>
-                <input
-                  type="text"
-                  placeholder="e.g. Ananya Sharma"
-                  value={editLeadAssignee}
-                  onChange={(e) => setEditLeadAssignee(e.target.value)}
-                  className="w-full px-3 py-2 text-xs rounded-xl border border-slate-200 focus:outline-none focus:ring-2 focus:ring-[#3B8CFF]"
-                />
-              </div>
-              <div className="flex items-center justify-end gap-2 pt-2">
-                <button
-                  type="button"
-                  onClick={() => setIsEditingCustomer(false)}
-                  className="px-4 py-2 text-xs font-semibold rounded-xl border border-slate-200 text-slate-600 hover:bg-slate-50"
-                >
-                  Cancel
-                </button>
-                <button
-                  type="submit"
-                  className="px-4 py-2 text-xs font-bold rounded-xl bg-[#3B8CFF] hover:bg-[#2570E8] text-white"
-                >
-                  Save Changes
-                </button>
-              </div>
-            </form>
-          </div>
-        </div>
-      )}
-
-      {/* Add / Edit Co-Owner, Secondary Contact & Nominee Modal */}
-      {isCoOwnerModalOpen && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center p-3 sm:p-4 bg-slate-950/60 backdrop-blur-xs overflow-y-auto">
-          <div className="bg-white rounded-2xl p-4 sm:p-6 max-w-md w-full shadow-2xl border border-slate-200 animate-in zoom-in-95 max-h-[calc(100dvh-2rem)] overflow-y-auto">
-            <h3 className="text-base font-bold text-slate-900 mb-1">
-              {editingCoOwnerId ? "Edit Co-Owner & Nominee" : "Add Co-Owner, Secondary & Nominee"}
-            </h3>
-            <p className="text-xs text-slate-500 mb-4">
-              Add joint owner, alternate contact, or nominee details for {customer.name}.
-            </p>
-            <form onSubmit={handleSaveCoOwnerEntry} className="space-y-3.5">
-              {/* Passport Photo Upload in Modal */}
-              <div className="flex items-center gap-3.5">
-                <label className="block w-[68px] h-[86px] rounded-xl border border-dashed border-slate-300 bg-slate-50 hover:border-emerald-500 overflow-hidden cursor-pointer transition flex-shrink-0">
-                  {modalCoOwnerPhoto ? (
-                    <img
-                      src={modalCoOwnerPhoto}
-                      alt="Co-Owner Preview"
-                      className="w-full h-full object-cover"
-                    />
-                  ) : (
-                    <div className="w-full h-full flex flex-col items-center justify-center text-slate-400 text-center px-1 gap-1">
-                      <Camera className="w-4 h-4" />
-                      <span className="text-[9px] font-semibold leading-tight">Passport Photo</span>
-                    </div>
-                  )}
-                  <input
-                    type="file"
-                    accept="image/*"
-                    className="hidden"
-                    onChange={async (e) => {
-                      const f = e.target.files?.[0];
-                      if (!f) return;
-                      try {
-                        const dataUrl = await resizePassportPhoto(f);
-                        setModalCoOwnerPhoto(dataUrl);
-                      } catch {
-                        showToast("Please upload a valid image file.");
-                      }
-                      e.target.value = "";
-                    }}
-                  />
-                </label>
-                <div className="space-y-1">
-                  <p className="text-xs font-bold text-slate-800">Passport Size Photo</p>
-                  <p className="text-[11px] text-slate-400">
-                    Click the frame to upload (auto-fitted to 35×45mm portrait).
-                  </p>
-                  {modalCoOwnerPhoto && (
-                    <button
-                      type="button"
-                      onClick={() => setModalCoOwnerPhoto("")}
-                      className="text-[11px] font-semibold text-rose-600 hover:underline cursor-pointer"
-                    >
-                      Remove photo
-                    </button>
-                  )}
-                </div>
-              </div>
-
-              <div>
-                <label className="block text-xs font-bold text-slate-700 mb-1">Co-Owner Name</label>
-                <input
-                  type="text"
-                  placeholder="e.g. Mrs. Priya Gupta"
-                  value={modalCoOwnerName}
-                  onChange={(e) => setModalCoOwnerName(e.target.value)}
-                  className="w-full px-3 py-2 text-xs rounded-xl border border-slate-200 focus:outline-none focus:ring-2 focus:ring-emerald-500"
-                />
-              </div>
-              <div>
-                <label className="block text-xs font-bold text-slate-700 mb-1">Secondary Contact</label>
-                <input
-                  type="text"
-                  placeholder="e.g. +91 98765 43210"
-                  value={modalSecondaryContact}
-                  onChange={(e) => setModalSecondaryContact(e.target.value)}
-                  className="w-full px-3 py-2 text-xs rounded-xl border border-slate-200 focus:outline-none focus:ring-2 focus:ring-emerald-500"
-                />
-              </div>
-              <div>
-                <label className="block text-xs font-bold text-slate-700 mb-1">Nominee Name</label>
-                <input
-                  type="text"
-                  placeholder="e.g. Mr. Rohan Gupta"
-                  value={modalNomineeName}
-                  onChange={(e) => setModalNomineeName(e.target.value)}
-                  className="w-full px-3 py-2 text-xs rounded-xl border border-slate-200 focus:outline-none focus:ring-2 focus:ring-emerald-500"
-                />
-              </div>
-              <div className="flex items-center justify-end gap-2 pt-2">
-                <button
-                  type="button"
-                  onClick={() => {
-                    setIsCoOwnerModalOpen(false);
-                    setEditingCoOwnerId(null);
-                  }}
-                  className="px-4 py-2 text-xs font-semibold rounded-xl border border-slate-200 text-slate-600 hover:bg-slate-50 cursor-pointer"
-                >
-                  Cancel
-                </button>
-                <button
-                  type="submit"
-                  disabled={
-                    !modalCoOwnerName.trim() &&
-                    !modalSecondaryContact.trim() &&
-                    !modalNomineeName.trim()
-                  }
-                  className="px-4 py-2 text-xs font-bold rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed"
-                >
-                  {editingCoOwnerId ? "Save Changes" : "Add Entry"}
-                </button>
-              </div>
-            </form>
-          </div>
-        </div>
-      )}
-
-      {/* Edit Billing Recipients Modal */}
-      {isEditingBilling && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center p-3 sm:p-4 bg-slate-950/60 backdrop-blur-xs overflow-y-auto">
-          <div className="bg-white rounded-2xl p-4 sm:p-6 max-w-md w-full shadow-2xl border border-slate-200 animate-in zoom-in-95 max-h-[calc(100dvh-2rem)] overflow-y-auto">
-            <h3 className="text-base font-bold text-slate-900 mb-4">Edit Billing Recipients</h3>
-            <form onSubmit={handleSaveBillingDetails} className="space-y-3.5">
-              <div>
-                <label className="block text-xs font-bold text-slate-700 mb-1">Billing Email (To)</label>
-                <input
-                  type="email"
-                  value={editBillingEmail}
-                  onChange={(e) => setEditBillingEmail(e.target.value)}
-                  className="w-full px-3 py-2 text-xs rounded-xl border border-slate-200 focus:outline-none focus:ring-2 focus:ring-[#3B8CFF]"
-                  required
-                />
-              </div>
-              <div>
-                <label className="block text-xs font-bold text-slate-700 mb-1">
-                  Correspondence Address
-                </label>
-                <textarea
-                  rows={2}
-                  placeholder="House / Flat No., Street, City, State, PIN..."
-                  value={editCorrespondenceAddress}
-                  onChange={(e) => setEditCorrespondenceAddress(e.target.value)}
-                  className="w-full px-3 py-2 text-xs rounded-xl border border-slate-200 focus:outline-none focus:ring-2 focus:ring-[#3B8CFF]"
-                />
-              </div>
-              <div>
-                <div className="flex items-center justify-between mb-1">
-                  <label className="block text-xs font-bold text-slate-700">
-                    Permanent Address
-                  </label>
-                  {editCorrespondenceAddress.trim() && (
-                    <button
-                      type="button"
-                      onClick={() => setEditPermanentAddress(editCorrespondenceAddress)}
-                      className="text-[11px] font-semibold text-[#3B8CFF] hover:text-[#2570E8] cursor-pointer"
-                    >
-                      Same as Correspondence
-                    </button>
-                  )}
-                </div>
-                <textarea
-                  rows={2}
-                  placeholder="Permanent residential address..."
-                  value={editPermanentAddress}
-                  onChange={(e) => setEditPermanentAddress(e.target.value)}
-                  className="w-full px-3 py-2 text-xs rounded-xl border border-slate-200 focus:outline-none focus:ring-2 focus:ring-[#3B8CFF]"
-                />
-              </div>
-              <div className="flex items-center justify-end gap-2 pt-2">
-                <button
-                  type="button"
-                  onClick={() => setIsEditingBilling(false)}
-                  className="px-4 py-2 text-xs font-semibold rounded-xl border border-slate-200 text-slate-600 hover:bg-slate-50"
-                >
-                  Cancel
-                </button>
-                <button
-                  type="submit"
-                  className="px-4 py-2 text-xs font-bold rounded-xl bg-[#3B8CFF] hover:bg-[#2570E8] text-white"
-                >
-                  Update Billing Email
-                </button>
-              </div>
-            </form>
-          </div>
-        </div>
-      )}
-
-      {/* Add Milestone Modal */}
-      {isAddingMilestone && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center p-3 sm:p-4 bg-slate-950/60 backdrop-blur-xs overflow-y-auto">
-          <div className="bg-white rounded-2xl p-4 sm:p-6 max-w-md w-full shadow-2xl border border-slate-200 animate-in zoom-in-95 max-h-[calc(100dvh-2rem)] overflow-y-auto">
-            <h3 className="text-base font-bold text-slate-900 mb-4">Add Payment Demand Milestone</h3>
-            <form
-              onSubmit={(e) => {
-                e.preventDefault();
-                const form = e.target as any;
-                const title = form.title.value;
-                const amount = Number(form.amount.value);
-                if (title && amount) {
-                  setMilestones((prev) => [
-                    ...prev,
-                    {
-                      id: `m-${Date.now()}`,
-                      index: prev.length + 1,
-                      title,
-                      amount,
-                      status: "Unpaid",
-                      raised: false,
-                    },
-                  ]);
-                  setIsAddingMilestone(false);
-                  showToast("New milestone demand added!");
-                }
-              }}
-              className="space-y-3.5"
-            >
-              <div>
-                <label className="block text-xs font-bold text-slate-700 mb-1">Milestone Name</label>
-                <input
-                  name="title"
-                  placeholder="e.g. On Flooring / Internal Plaster"
-                  className="w-full px-3 py-2 text-xs rounded-xl border border-slate-200 focus:outline-none focus:ring-2 focus:ring-[#3B8CFF]"
-                  required
-                />
-              </div>
-              <div>
-                <label className="block text-xs font-bold text-slate-700 mb-1">Amount (₹)</label>
-                <input
-                  name="amount"
-                  type="number"
-                  placeholder="e.g. 500000"
-                  className="w-full px-3 py-2 text-xs rounded-xl border border-slate-200 focus:outline-none focus:ring-2 focus:ring-[#3B8CFF]"
-                  required
-                />
-              </div>
-              <div className="flex items-center justify-end gap-2 pt-2">
-                <button
-                  type="button"
-                  onClick={() => setIsAddingMilestone(false)}
-                  className="px-4 py-2 text-xs font-semibold rounded-xl border border-slate-200 text-slate-600 hover:bg-slate-50"
-                >
-                  Cancel
-                </button>
-                <button
-                  type="submit"
-                  className="px-4 py-2 text-xs font-bold rounded-xl bg-[#3B8CFF] hover:bg-[#2570E8] text-white"
-                >
-                  Add Milestone
-                </button>
-              </div>
-            </form>
-          </div>
-        </div>
-      )}
-
-      {/* Record Payment Modal */}
-      {payingMilestone && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center p-3 sm:p-4 bg-slate-950/60 backdrop-blur-xs overflow-y-auto">
-          <div className="bg-white rounded-2xl p-4 sm:p-6 max-w-md w-full shadow-2xl border border-slate-200 animate-in zoom-in-95 max-h-[calc(100dvh-2rem)] overflow-y-auto">
-            <h3 className="text-base font-bold text-slate-900 mb-1">Record Collection Payment</h3>
-            <p className="text-xs text-slate-500 mb-4">
-              Milestone: <strong>{payingMilestone.title}</strong> (Total: {formatCurrency(payingMilestone.amount)})
-            </p>
-
-            <form
-              onSubmit={(e) => {
-                e.preventDefault();
-                const form = e.target as any;
-                const amt = Number(form.amount.value);
-                const mode = form.mode?.value;
-                const ref = form.ref?.value;
-                if (amt > 0) {
-                  handlePaySubmit(amt, mode, ref);
-                }
-              }}
-              className="space-y-3.5"
-            >
-              <div>
-                <label className="block text-xs font-bold text-slate-700 mb-1">Amount Paid (₹)</label>
-                <input
-                  name="amount"
-                  type="number"
-                  min={1}
-                  max={payingMilestone.dueAmount ?? Math.max(0, payingMilestone.amount - (payingMilestone.paidAmount || 0))}
-                  defaultValue={payingMilestone.dueAmount ?? Math.max(0, payingMilestone.amount - (payingMilestone.paidAmount || 0))}
-                  className="w-full px-3 py-2 text-xs rounded-xl border border-slate-200 focus:outline-none focus:ring-2 focus:ring-emerald-500"
-                  required
-                />
-              </div>
-              <div>
-                <label className="block text-xs font-bold text-slate-700 mb-1">Payment Mode</label>
-                <select
-                  name="mode"
-                  className="w-full px-3 py-2 text-xs rounded-xl border border-slate-200 focus:outline-none"
-                >
-                  <option value="NEFT">NEFT / RTGS / IMPS</option>
-                  <option value="CHEQUE">Cheque</option>
-                  <option value="UPI">UPI</option>
-                  <option value="DD">Demand Draft</option>
-                </select>
-              </div>
-              <div>
-                <label className="block text-xs font-bold text-slate-700 mb-1">Reference No. / UTR</label>
-                <input
-                  name="ref"
-                  placeholder="e.g. UTR-982374619"
-                  className="w-full px-3 py-2 text-xs rounded-xl border border-slate-200 focus:outline-none"
-                />
-              </div>
-
-              <div className="flex items-center justify-end gap-2 pt-2">
-                <button
-                  type="button"
-                  onClick={() => setPayingMilestone(null)}
-                  className="px-4 py-2 text-xs font-semibold rounded-xl border border-slate-200 text-slate-600 hover:bg-slate-50"
-                >
-                  Cancel
-                </button>
-                <button
-                  type="submit"
-                  className="px-4 py-2 text-xs font-bold rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white"
-                >
-                  Record Payment
-                </button>
-              </div>
-            </form>
-          </div>
-        </div>
-      )}
-
-      {/* Send Demand Email Modal */}
-      {emailingMilestone && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center p-3 sm:p-4 bg-slate-950/60 backdrop-blur-xs overflow-y-auto">
-          <div className="bg-white rounded-2xl p-4 sm:p-6 max-w-lg w-full shadow-2xl border border-slate-200 animate-in zoom-in-95 max-h-[calc(100dvh-2rem)] overflow-y-auto">
-            <h3 className="text-base font-bold text-slate-900 mb-1">Send Demand Email</h3>
-            <p className="text-xs text-slate-500 mb-4">
-              Stage {emailingMilestone.index}: <strong>{emailingMilestone.title}</strong>
-            </p>
-            <form onSubmit={(e) => handleSendDemandEmail(e, false)} className="space-y-3.5">
-              <div>
-                <label className="block text-xs font-bold text-slate-700 mb-1">Recipient Email</label>
-                <input
-                  type="email"
-                  value={emailTo}
-                  onChange={(e) => setEmailTo(e.target.value)}
-                  className="w-full px-3 py-2 text-xs rounded-xl border border-slate-200 focus:outline-none focus:ring-2 focus:ring-[#3B8CFF]"
-                  required
-                />
-              </div>
-              <div>
-                <label className="block text-xs font-bold text-slate-700 mb-1">Subject</label>
-                <input
-                  type="text"
-                  value={emailSubject}
-                  onChange={(e) => setEmailSubject(e.target.value)}
-                  className="w-full px-3 py-2 text-xs rounded-xl border border-slate-200 focus:outline-none focus:ring-2 focus:ring-[#3B8CFF]"
-                  required
-                />
-              </div>
-              <div>
-                <label className="block text-xs font-bold text-slate-700 mb-1">Message</label>
-                <textarea
-                  rows={6}
-                  value={emailBody}
-                  onChange={(e) => setEmailBody(e.target.value)}
-                  className="w-full px-3 py-2 text-xs rounded-xl border border-slate-200 focus:outline-none focus:ring-2 focus:ring-[#3B8CFF]"
-                  required
-                />
-              </div>
-              <div className="flex flex-wrap items-center justify-end gap-2 pt-2">
-                <button
-                  type="button"
-                  onClick={() => setEmailingMilestone(null)}
-                  className="px-4 py-2 text-xs font-semibold rounded-xl border border-slate-200 text-slate-600 hover:bg-slate-50 cursor-pointer"
-                >
-                  Cancel
-                </button>
-                <button
-                  type="button"
-                  onClick={(e) => handleSendDemandEmail(e as any, true)}
-                  className="px-4 py-2 text-xs font-semibold rounded-xl border border-slate-200 text-slate-800 hover:bg-slate-100 cursor-pointer"
-                >
-                  Open in Mail App
-                </button>
-                <button
-                  type="submit"
-                  className="px-4 py-2 text-xs font-bold rounded-xl bg-[#3B8CFF] hover:bg-[#2570E8] text-white cursor-pointer"
-                >
-                  Mark &amp; Send Email
-                </button>
-              </div>
-            </form>
-          </div>
-        </div>
-      )}
-
-      {/* Edit Milestone Modal */}
-      {editingMilestone && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center p-3 sm:p-4 bg-slate-950/60 backdrop-blur-xs overflow-y-auto">
-          <div className="bg-white rounded-2xl p-4 sm:p-6 max-w-md w-full shadow-2xl border border-slate-200 animate-in zoom-in-95 max-h-[calc(100dvh-2rem)] overflow-y-auto">
-            <h3 className="text-base font-bold text-slate-900 mb-4">Edit Milestone</h3>
-            <form onSubmit={handleSaveEditMilestone} className="space-y-3.5">
-              <div>
-                <label className="block text-xs font-bold text-slate-700 mb-1">Milestone Name</label>
-                <input
-                  type="text"
-                  value={editMilestoneTitle}
-                  onChange={(e) => setEditMilestoneTitle(e.target.value)}
-                  className="w-full px-3 py-2 text-xs rounded-xl border border-slate-200 focus:outline-none focus:ring-2 focus:ring-[#3B8CFF]"
-                  required
-                />
-              </div>
-              <div className="grid grid-cols-2 gap-3">
+        {/* Edit Customer Details Modal */}
+        {isEditingCustomer && (
+          <div className="fixed inset-0 z-50 flex items-center justify-center p-3 sm:p-4 bg-slate-950/60 backdrop-blur-xs overflow-y-auto">
+            <div className="bg-white rounded-2xl p-4 sm:p-6 max-w-md w-full shadow-2xl border border-slate-200 animate-in zoom-in-95 max-h-[calc(100dvh-2rem)] overflow-y-auto">
+              <h3 className="text-base font-bold text-slate-900 mb-4">Edit Customer Details</h3>
+              <form onSubmit={handleSaveCustomerDetails} className="space-y-3.5">
                 <div>
-                  <label className="block text-xs font-bold text-slate-700 mb-1">Total Amount (₹)</label>
+                  <label className="block text-xs font-bold text-slate-700 mb-1">Full Name</label>
                   <input
-                    type="number"
-                    min={0}
-                    value={editMilestoneAmount}
-                    onChange={(e) => setEditMilestoneAmount(e.target.value)}
+                    type="text"
+                    value={editName}
+                    onChange={(e) => setEditName(e.target.value)}
                     className="w-full px-3 py-2 text-xs rounded-xl border border-slate-200 focus:outline-none focus:ring-2 focus:ring-[#3B8CFF]"
                     required
                   />
                 </div>
                 <div>
-                  <label className="block text-xs font-bold text-slate-700 mb-1">Amount Paid (₹)</label>
+                  <label className="block text-xs font-bold text-slate-700 mb-1">Phone Number</label>
                   <input
-                    type="number"
-                    min={0}
-                    value={editMilestonePaid}
-                    onChange={(e) => setEditMilestonePaid(e.target.value)}
+                    type="text"
+                    value={editPhone}
+                    onChange={(e) => setEditPhone(e.target.value)}
+                    className="w-full px-3 py-2 text-xs rounded-xl border border-slate-200 focus:outline-none focus:ring-2 focus:ring-[#3B8CFF]"
+                    required
+                  />
+                </div>
+                <div>
+                  <label className="block text-xs font-bold text-slate-700 mb-1">Email Address</label>
+                  <input
+                    type="email"
+                    value={editEmail}
+                    onChange={(e) => setEditEmail(e.target.value)}
+                    className="w-full px-3 py-2 text-xs rounded-xl border border-slate-200 focus:outline-none focus:ring-2 focus:ring-[#3B8CFF]"
+                    required
+                  />
+                </div>
+                <div>
+                  <label className="block text-xs font-bold text-slate-700 mb-1">Secondary Contact</label>
+                  <input
+                    type="text"
+                    placeholder="e.g. +91 98765 43210"
+                    value={editSecondaryContact}
+                    onChange={(e) => setEditSecondaryContact(e.target.value)}
                     className="w-full px-3 py-2 text-xs rounded-xl border border-slate-200 focus:outline-none focus:ring-2 focus:ring-[#3B8CFF]"
                   />
                 </div>
-              </div>
-              <div>
-                <label className="block text-xs font-bold text-slate-700 mb-1">Due Date</label>
-                <input
-                  type="text"
-                  placeholder="e.g. 24 Aug 2026"
-                  value={editMilestoneDueDate}
-                  onChange={(e) => setEditMilestoneDueDate(e.target.value)}
-                  className="w-full px-3 py-2 text-xs rounded-xl border border-slate-200 focus:outline-none focus:ring-2 focus:ring-[#3B8CFF]"
-                />
-              </div>
-              <div className="flex items-center gap-5 pt-1">
-                <label className="flex items-center gap-2 text-xs font-medium text-slate-700 cursor-pointer">
+                <div>
+                  <label className="block text-xs font-bold text-slate-700 mb-1">Co-Owner Name</label>
                   <input
-                    type="checkbox"
-                    checked={editMilestoneRaised}
-                    onChange={(e) => setEditMilestoneRaised(e.target.checked)}
-                    className="rounded border-slate-300"
+                    type="text"
+                    placeholder="e.g. Mrs. Priya Gupta"
+                    value={editCoOwnerName}
+                    onChange={(e) => setEditCoOwnerName(e.target.value)}
+                    className="w-full px-3 py-2 text-xs rounded-xl border border-slate-200 focus:outline-none focus:ring-2 focus:ring-[#3B8CFF]"
                   />
-                  <span>Demand Raised</span>
-                </label>
-                <label className="flex items-center gap-2 text-xs font-medium text-slate-700 cursor-pointer">
+                </div>
+                <div>
+                  <label className="block text-xs font-bold text-slate-700 mb-1">Nominee Name</label>
                   <input
-                    type="checkbox"
-                    checked={editMilestoneEmailed}
-                    onChange={(e) => setEditMilestoneEmailed(e.target.checked)}
-                    className="rounded border-slate-300"
+                    type="text"
+                    placeholder="e.g. Mr. Rohan Gupta"
+                    value={editNomineeName}
+                    onChange={(e) => setEditNomineeName(e.target.value)}
+                    className="w-full px-3 py-2 text-xs rounded-xl border border-slate-200 focus:outline-none focus:ring-2 focus:ring-[#3B8CFF]"
                   />
-                  <span>Email Sent</span>
-                </label>
+                </div>
+                <div>
+                  <label className="block text-xs font-bold text-slate-700 mb-1">Lead Source</label>
+                  <input
+                    type="text"
+                    placeholder="e.g. Website, Channel Partner, Referral, Google Ads"
+                    value={editLeadSource}
+                    onChange={(e) => setEditLeadSource(e.target.value)}
+                    className="w-full px-3 py-2 text-xs rounded-xl border border-slate-200 focus:outline-none focus:ring-2 focus:ring-[#3B8CFF]"
+                  />
+                </div>
+                <div>
+                  <label className="block text-xs font-bold text-slate-700 mb-1">Assigned Sales Officer</label>
+                  <input
+                    type="text"
+                    placeholder="e.g. Rahul Verma"
+                    value={editSalesOfficer}
+                    onChange={(e) => setEditSalesOfficer(e.target.value)}
+                    className="w-full px-3 py-2 text-xs rounded-xl border border-slate-200 focus:outline-none focus:ring-2 focus:ring-[#3B8CFF]"
+                  />
+                </div>
+                <div>
+                  <label className="block text-xs font-bold text-slate-700 mb-1">Lead Assignee</label>
+                  <input
+                    type="text"
+                    placeholder="e.g. Ananya Sharma"
+                    value={editLeadAssignee}
+                    onChange={(e) => setEditLeadAssignee(e.target.value)}
+                    className="w-full px-3 py-2 text-xs rounded-xl border border-slate-200 focus:outline-none focus:ring-2 focus:ring-[#3B8CFF]"
+                  />
+                </div>
+                <div className="flex items-center justify-end gap-2 pt-2">
+                  <button
+                    type="button"
+                    onClick={() => setIsEditingCustomer(false)}
+                    className="px-4 py-2 text-xs font-semibold rounded-xl border border-slate-200 text-slate-600 hover:bg-slate-50"
+                  >
+                    Cancel
+                  </button>
+                  <button
+                    type="submit"
+                    className="px-4 py-2 text-xs font-bold rounded-xl bg-[#3B8CFF] hover:bg-[#2570E8] text-white"
+                  >
+                    Save Changes
+                  </button>
+                </div>
+              </form>
+            </div>
+          </div>
+        )}
+
+        {/* Add / Edit Co-Owner, Secondary Contact & Nominee Modal */}
+        {isCoOwnerModalOpen && (
+          <div className="fixed inset-0 z-50 flex items-center justify-center p-3 sm:p-4 bg-slate-950/60 backdrop-blur-xs overflow-y-auto">
+            <div className="bg-white rounded-2xl p-4 sm:p-6 max-w-md w-full shadow-2xl border border-slate-200 animate-in zoom-in-95 max-h-[calc(100dvh-2rem)] overflow-y-auto">
+              <h3 className="text-base font-bold text-slate-900 mb-1">
+                {editingCoOwnerId ? "Edit Co-Owner & Nominee" : "Add Co-Owner, Secondary & Nominee"}
+              </h3>
+              <p className="text-xs text-slate-500 mb-4">
+                Add joint owner, alternate contact, or nominee details for {customer.name}.
+              </p>
+              <form onSubmit={handleSaveCoOwnerEntry} className="space-y-3.5">
+                {/* Passport Photo Upload in Modal */}
+                <div className="flex items-center gap-3.5">
+                  <label className="block w-[68px] h-[86px] rounded-xl border border-dashed border-slate-300 bg-slate-50 hover:border-emerald-500 overflow-hidden cursor-pointer transition flex-shrink-0">
+                    {modalCoOwnerPhoto ? (
+                      <img
+                        src={modalCoOwnerPhoto}
+                        alt="Co-Owner Preview"
+                        className="w-full h-full object-cover"
+                      />
+                    ) : (
+                      <div className="w-full h-full flex flex-col items-center justify-center text-slate-400 text-center px-1 gap-1">
+                        <Camera className="w-4 h-4" />
+                        <span className="text-[9px] font-semibold leading-tight">Passport Photo</span>
+                      </div>
+                    )}
+                    <input
+                      type="file"
+                      accept="image/*"
+                      className="hidden"
+                      onChange={async (e) => {
+                        const f = e.target.files?.[0];
+                        if (!f) return;
+                        try {
+                          const dataUrl = await resizePassportPhoto(f);
+                          setModalCoOwnerPhoto(dataUrl);
+                        } catch {
+                          showToast("Please upload a valid image file.");
+                        }
+                        e.target.value = "";
+                      }}
+                    />
+                  </label>
+                  <div className="space-y-1">
+                    <p className="text-xs font-bold text-slate-800">Passport Size Photo</p>
+                    <p className="text-[11px] text-slate-400">
+                      Click the frame to upload (auto-fitted to 35×45mm portrait).
+                    </p>
+                    {modalCoOwnerPhoto && (
+                      <button
+                        type="button"
+                        onClick={() => setModalCoOwnerPhoto("")}
+                        className="text-[11px] font-semibold text-rose-600 hover:underline cursor-pointer"
+                      >
+                        Remove photo
+                      </button>
+                    )}
+                  </div>
+                </div>
+
+                <div>
+                  <label className="block text-xs font-bold text-slate-700 mb-1">Co-Owner Name</label>
+                  <input
+                    type="text"
+                    placeholder="e.g. Mrs. Priya Gupta"
+                    value={modalCoOwnerName}
+                    onChange={(e) => setModalCoOwnerName(e.target.value)}
+                    className="w-full px-3 py-2 text-xs rounded-xl border border-slate-200 focus:outline-none focus:ring-2 focus:ring-emerald-500"
+                  />
+                </div>
+                <div>
+                  <label className="block text-xs font-bold text-slate-700 mb-1">Secondary Contact</label>
+                  <input
+                    type="text"
+                    placeholder="e.g. +91 98765 43210"
+                    value={modalSecondaryContact}
+                    onChange={(e) => setModalSecondaryContact(e.target.value)}
+                    className="w-full px-3 py-2 text-xs rounded-xl border border-slate-200 focus:outline-none focus:ring-2 focus:ring-emerald-500"
+                  />
+                </div>
+                <div>
+                  <label className="block text-xs font-bold text-slate-700 mb-1">Nominee Name</label>
+                  <input
+                    type="text"
+                    placeholder="e.g. Mr. Rohan Gupta"
+                    value={modalNomineeName}
+                    onChange={(e) => setModalNomineeName(e.target.value)}
+                    className="w-full px-3 py-2 text-xs rounded-xl border border-slate-200 focus:outline-none focus:ring-2 focus:ring-emerald-500"
+                  />
+                </div>
+                <div className="flex items-center justify-end gap-2 pt-2">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setIsCoOwnerModalOpen(false);
+                      setEditingCoOwnerId(null);
+                    }}
+                    className="px-4 py-2 text-xs font-semibold rounded-xl border border-slate-200 text-slate-600 hover:bg-slate-50 cursor-pointer"
+                  >
+                    Cancel
+                  </button>
+                  <button
+                    type="submit"
+                    disabled={
+                      !modalCoOwnerName.trim() &&
+                      !modalSecondaryContact.trim() &&
+                      !modalNomineeName.trim()
+                    }
+                    className="px-4 py-2 text-xs font-bold rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed"
+                  >
+                    {editingCoOwnerId ? "Save Changes" : "Add Entry"}
+                  </button>
+                </div>
+              </form>
+            </div>
+          </div>
+        )}
+
+        {/* Edit Billing Recipients Modal */}
+        {isEditingBilling && (
+          <div className="fixed inset-0 z-50 flex items-center justify-center p-3 sm:p-4 bg-slate-950/60 backdrop-blur-xs overflow-y-auto">
+            <div className="bg-white rounded-2xl p-4 sm:p-6 max-w-md w-full shadow-2xl border border-slate-200 animate-in zoom-in-95 max-h-[calc(100dvh-2rem)] overflow-y-auto">
+              <h3 className="text-base font-bold text-slate-900 mb-4">Edit Billing Recipients</h3>
+              <form onSubmit={handleSaveBillingDetails} className="space-y-3.5">
+                <div>
+                  <label className="block text-xs font-bold text-slate-700 mb-1">Billing Email (To)</label>
+                  <input
+                    type="email"
+                    value={editBillingEmail}
+                    onChange={(e) => setEditBillingEmail(e.target.value)}
+                    className="w-full px-3 py-2 text-xs rounded-xl border border-slate-200 focus:outline-none focus:ring-2 focus:ring-[#3B8CFF]"
+                    required
+                  />
+                </div>
+                <div>
+                  <label className="block text-xs font-bold text-slate-700 mb-1">
+                    Correspondence Address
+                  </label>
+                  <textarea
+                    rows={2}
+                    placeholder="House / Flat No., Street, City, State, PIN..."
+                    value={editCorrespondenceAddress}
+                    onChange={(e) => setEditCorrespondenceAddress(e.target.value)}
+                    className="w-full px-3 py-2 text-xs rounded-xl border border-slate-200 focus:outline-none focus:ring-2 focus:ring-[#3B8CFF]"
+                  />
+                </div>
+                <div>
+                  <div className="flex items-center justify-between mb-1">
+                    <label className="block text-xs font-bold text-slate-700">
+                      Permanent Address
+                    </label>
+                    {editCorrespondenceAddress.trim() && (
+                      <button
+                        type="button"
+                        onClick={() => setEditPermanentAddress(editCorrespondenceAddress)}
+                        className="text-[11px] font-semibold text-[#3B8CFF] hover:text-[#2570E8] cursor-pointer"
+                      >
+                        Same as Correspondence
+                      </button>
+                    )}
+                  </div>
+                  <textarea
+                    rows={2}
+                    placeholder="Permanent residential address..."
+                    value={editPermanentAddress}
+                    onChange={(e) => setEditPermanentAddress(e.target.value)}
+                    className="w-full px-3 py-2 text-xs rounded-xl border border-slate-200 focus:outline-none focus:ring-2 focus:ring-[#3B8CFF]"
+                  />
+                </div>
+                <div className="flex items-center justify-end gap-2 pt-2">
+                  <button
+                    type="button"
+                    onClick={() => setIsEditingBilling(false)}
+                    className="px-4 py-2 text-xs font-semibold rounded-xl border border-slate-200 text-slate-600 hover:bg-slate-50"
+                  >
+                    Cancel
+                  </button>
+                  <button
+                    type="submit"
+                    className="px-4 py-2 text-xs font-bold rounded-xl bg-[#3B8CFF] hover:bg-[#2570E8] text-white"
+                  >
+                    Update Billing Email
+                  </button>
+                </div>
+              </form>
+            </div>
+          </div>
+        )}
+
+        {/* Add Milestone Modal */}
+        {isAddingMilestone && (
+          <div className="fixed inset-0 z-50 flex items-center justify-center p-3 sm:p-4 bg-slate-950/60 backdrop-blur-xs overflow-y-auto">
+            <div className="bg-white rounded-2xl p-4 sm:p-6 max-w-md w-full shadow-2xl border border-slate-200 animate-in zoom-in-95 max-h-[calc(100dvh-2rem)] overflow-y-auto">
+              <h3 className="text-base font-bold text-slate-900 mb-4">Add Payment Demand Milestone</h3>
+              <form
+                onSubmit={(e) => {
+                  e.preventDefault();
+                  const form = e.target as any;
+                  const title = form.title.value;
+                  const amount = Number(form.amount.value);
+                  if (title && amount) {
+                    setMilestones((prev) => [
+                      ...prev,
+                      {
+                        id: `m-${Date.now()}`,
+                        index: prev.length + 1,
+                        title,
+                        amount,
+                        status: "Unpaid",
+                        raised: false,
+                      },
+                    ]);
+                    setIsAddingMilestone(false);
+                    showToast("New milestone demand added!");
+                  }
+                }}
+                className="space-y-3.5"
+              >
+                <div>
+                  <label className="block text-xs font-bold text-slate-700 mb-1">Milestone Name</label>
+                  <input
+                    name="title"
+                    placeholder="e.g. On Flooring / Internal Plaster"
+                    className="w-full px-3 py-2 text-xs rounded-xl border border-slate-200 focus:outline-none focus:ring-2 focus:ring-[#3B8CFF]"
+                    required
+                  />
+                </div>
+                <div>
+                  <label className="block text-xs font-bold text-slate-700 mb-1">Amount (₹)</label>
+                  <input
+                    name="amount"
+                    type="number"
+                    placeholder="e.g. 500000"
+                    className="w-full px-3 py-2 text-xs rounded-xl border border-slate-200 focus:outline-none focus:ring-2 focus:ring-[#3B8CFF]"
+                    required
+                  />
+                </div>
+                <div className="flex items-center justify-end gap-2 pt-2">
+                  <button
+                    type="button"
+                    onClick={() => setIsAddingMilestone(false)}
+                    className="px-4 py-2 text-xs font-semibold rounded-xl border border-slate-200 text-slate-600 hover:bg-slate-50"
+                  >
+                    Cancel
+                  </button>
+                  <button
+                    type="submit"
+                    className="px-4 py-2 text-xs font-bold rounded-xl bg-[#3B8CFF] hover:bg-[#2570E8] text-white"
+                  >
+                    Add Milestone
+                  </button>
+                </div>
+              </form>
+            </div>
+          </div>
+        )}
+
+        {/* Record Payment Modal */}
+        {payingMilestone && (
+          <div className="fixed inset-0 z-50 flex items-center justify-center p-3 sm:p-4 bg-slate-950/60 backdrop-blur-xs overflow-y-auto">
+            <div className="bg-white rounded-2xl p-4 sm:p-6 max-w-md w-full shadow-2xl border border-slate-200 animate-in zoom-in-95 max-h-[calc(100dvh-2rem)] overflow-y-auto">
+              <h3 className="text-base font-bold text-slate-900 mb-1">Record Collection Payment</h3>
+              <p className="text-xs text-slate-500 mb-4">
+                Milestone: <strong>{payingMilestone.title}</strong> (Total: {formatCurrency(payingMilestone.amount)})
+              </p>
+
+              <form
+                onSubmit={(e) => {
+                  e.preventDefault();
+                  const form = e.target as any;
+                  const amt = Number(form.amount.value);
+                  const mode = form.mode?.value;
+                  const ref = form.ref?.value;
+                  if (amt > 0) {
+                    handlePaySubmit(amt, mode, ref);
+                  }
+                }}
+                className="space-y-3.5"
+              >
+                <div>
+                  <label className="block text-xs font-bold text-slate-700 mb-1">Amount Paid (₹)</label>
+                  <input
+                    name="amount"
+                    type="number"
+                    min={1}
+                    max={payingMilestone.dueAmount ?? Math.max(0, payingMilestone.amount - (payingMilestone.paidAmount || 0))}
+                    defaultValue={payingMilestone.dueAmount ?? Math.max(0, payingMilestone.amount - (payingMilestone.paidAmount || 0))}
+                    className="w-full px-3 py-2 text-xs rounded-xl border border-slate-200 focus:outline-none focus:ring-2 focus:ring-emerald-500"
+                    required
+                  />
+                </div>
+                <div>
+                  <label className="block text-xs font-bold text-slate-700 mb-1">Payment Mode</label>
+                  <select
+                    name="mode"
+                    className="w-full px-3 py-2 text-xs rounded-xl border border-slate-200 focus:outline-none"
+                  >
+                    <option value="NEFT">NEFT / RTGS / IMPS</option>
+                    <option value="CHEQUE">Cheque</option>
+                    <option value="UPI">UPI</option>
+                    <option value="DD">Demand Draft</option>
+                  </select>
+                </div>
+                <div>
+                  <label className="block text-xs font-bold text-slate-700 mb-1">Reference No. / UTR</label>
+                  <input
+                    name="ref"
+                    placeholder="e.g. UTR-982374619"
+                    className="w-full px-3 py-2 text-xs rounded-xl border border-slate-200 focus:outline-none"
+                  />
+                </div>
+
+                <div className="flex items-center justify-end gap-2 pt-2">
+                  <button
+                    type="button"
+                    onClick={() => setPayingMilestone(null)}
+                    className="px-4 py-2 text-xs font-semibold rounded-xl border border-slate-200 text-slate-600 hover:bg-slate-50"
+                  >
+                    Cancel
+                  </button>
+                  <button
+                    type="submit"
+                    className="px-4 py-2 text-xs font-bold rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white"
+                  >
+                    Record Payment
+                  </button>
+                </div>
+              </form>
+            </div>
+          </div>
+        )}
+
+        {/* Send Demand Email Modal */}
+        {emailingMilestone && (
+          <div className="fixed inset-0 z-50 flex items-center justify-center p-3 sm:p-4 bg-slate-950/60 backdrop-blur-xs overflow-y-auto">
+            <div className="bg-white rounded-2xl p-4 sm:p-6 max-w-lg w-full shadow-2xl border border-slate-200 animate-in zoom-in-95 max-h-[calc(100dvh-2rem)] overflow-y-auto">
+              <h3 className="text-base font-bold text-slate-900 mb-1">Send Demand Email</h3>
+              <p className="text-xs text-slate-500 mb-4">
+                Stage {emailingMilestone.index}: <strong>{emailingMilestone.title}</strong>
+              </p>
+              <form onSubmit={(e) => handleSendDemandEmail(e, false)} className="space-y-3.5">
+                <div>
+                  <label className="block text-xs font-bold text-slate-700 mb-1">Recipient Email</label>
+                  <input
+                    type="email"
+                    value={emailTo}
+                    onChange={(e) => setEmailTo(e.target.value)}
+                    className="w-full px-3 py-2 text-xs rounded-xl border border-slate-200 focus:outline-none focus:ring-2 focus:ring-[#3B8CFF]"
+                    required
+                  />
+                </div>
+                <div>
+                  <label className="block text-xs font-bold text-slate-700 mb-1">Subject</label>
+                  <input
+                    type="text"
+                    value={emailSubject}
+                    onChange={(e) => setEmailSubject(e.target.value)}
+                    className="w-full px-3 py-2 text-xs rounded-xl border border-slate-200 focus:outline-none focus:ring-2 focus:ring-[#3B8CFF]"
+                    required
+                  />
+                </div>
+                <div>
+                  <label className="block text-xs font-bold text-slate-700 mb-1">Message</label>
+                  <textarea
+                    rows={6}
+                    value={emailBody}
+                    onChange={(e) => setEmailBody(e.target.value)}
+                    className="w-full px-3 py-2 text-xs rounded-xl border border-slate-200 focus:outline-none focus:ring-2 focus:ring-[#3B8CFF]"
+                    required
+                  />
+                </div>
+                <div className="flex flex-wrap items-center justify-end gap-2 pt-2">
+                  <button
+                    type="button"
+                    onClick={() => setEmailingMilestone(null)}
+                    className="px-4 py-2 text-xs font-semibold rounded-xl border border-slate-200 text-slate-600 hover:bg-slate-50 cursor-pointer"
+                  >
+                    Cancel
+                  </button>
+                  <button
+                    type="button"
+                    onClick={(e) => handleSendDemandEmail(e as any, true)}
+                    className="px-4 py-2 text-xs font-semibold rounded-xl border border-slate-200 text-slate-800 hover:bg-slate-100 cursor-pointer"
+                  >
+                    Open in Mail App
+                  </button>
+                  <button
+                    type="submit"
+                    className="px-4 py-2 text-xs font-bold rounded-xl bg-[#3B8CFF] hover:bg-[#2570E8] text-white cursor-pointer"
+                  >
+                    Mark &amp; Send Email
+                  </button>
+                </div>
+              </form>
+            </div>
+          </div>
+        )}
+
+        {/* Edit Milestone Modal */}
+        {editingMilestone && (
+          <div className="fixed inset-0 z-50 flex items-center justify-center p-3 sm:p-4 bg-slate-950/60 backdrop-blur-xs overflow-y-auto">
+            <div className="bg-white rounded-2xl p-4 sm:p-6 max-w-md w-full shadow-2xl border border-slate-200 animate-in zoom-in-95 max-h-[calc(100dvh-2rem)] overflow-y-auto">
+              <h3 className="text-base font-bold text-slate-900 mb-4">Edit Milestone</h3>
+              <form onSubmit={handleSaveEditMilestone} className="space-y-3.5">
+                <div>
+                  <label className="block text-xs font-bold text-slate-700 mb-1">Milestone Name</label>
+                  <input
+                    type="text"
+                    value={editMilestoneTitle}
+                    onChange={(e) => setEditMilestoneTitle(e.target.value)}
+                    className="w-full px-3 py-2 text-xs rounded-xl border border-slate-200 focus:outline-none focus:ring-2 focus:ring-[#3B8CFF]"
+                    required
+                  />
+                </div>
+                <div className="grid grid-cols-2 gap-3">
+                  <div>
+                    <label className="block text-xs font-bold text-slate-700 mb-1">Total Amount (₹)</label>
+                    <input
+                      type="number"
+                      min={0}
+                      value={editMilestoneAmount}
+                      onChange={(e) => setEditMilestoneAmount(e.target.value)}
+                      className="w-full px-3 py-2 text-xs rounded-xl border border-slate-200 focus:outline-none focus:ring-2 focus:ring-[#3B8CFF]"
+                      required
+                    />
+                  </div>
+                  <div>
+                    <label className="block text-xs font-bold text-slate-700 mb-1">Amount Paid (₹)</label>
+                    <input
+                      type="number"
+                      min={0}
+                      value={editMilestonePaid}
+                      onChange={(e) => setEditMilestonePaid(e.target.value)}
+                      className="w-full px-3 py-2 text-xs rounded-xl border border-slate-200 focus:outline-none focus:ring-2 focus:ring-[#3B8CFF]"
+                    />
+                  </div>
+                </div>
+                <div>
+                  <label className="block text-xs font-bold text-slate-700 mb-1">Due Date</label>
+                  <input
+                    type="text"
+                    placeholder="e.g. 24 Aug 2026"
+                    value={editMilestoneDueDate}
+                    onChange={(e) => setEditMilestoneDueDate(e.target.value)}
+                    className="w-full px-3 py-2 text-xs rounded-xl border border-slate-200 focus:outline-none focus:ring-2 focus:ring-[#3B8CFF]"
+                  />
+                </div>
+                <div className="flex items-center gap-5 pt-1">
+                  <label className="flex items-center gap-2 text-xs font-medium text-slate-700 cursor-pointer">
+                    <input
+                      type="checkbox"
+                      checked={editMilestoneRaised}
+                      onChange={(e) => setEditMilestoneRaised(e.target.checked)}
+                      className="rounded border-slate-300"
+                    />
+                    <span>Demand Raised</span>
+                  </label>
+                  <label className="flex items-center gap-2 text-xs font-medium text-slate-700 cursor-pointer">
+                    <input
+                      type="checkbox"
+                      checked={editMilestoneEmailed}
+                      onChange={(e) => setEditMilestoneEmailed(e.target.checked)}
+                      className="rounded border-slate-300"
+                    />
+                    <span>Email Sent</span>
+                  </label>
+                </div>
+                <div className="flex items-center justify-end gap-2 pt-2">
+                  <button
+                    type="button"
+                    onClick={() => setEditingMilestone(null)}
+                    className="px-4 py-2 text-xs font-semibold rounded-xl border border-slate-200 text-slate-600 hover:bg-slate-50 cursor-pointer"
+                  >
+                    Cancel
+                  </button>
+                  <button
+                    type="submit"
+                    className="px-4 py-2 text-xs font-bold rounded-xl bg-[#3B8CFF] hover:bg-[#2570E8] text-white cursor-pointer"
+                  >
+                    Save Milestone
+                  </button>
+                </div>
+              </form>
+            </div>
+          </div>
+        )}
+
+        {/* Printable Demand Letter Modal */}
+        {demandLetterMilestone && (
+          <PrintableDemandLetter
+            isOpen={Boolean(demandLetterMilestone)}
+            onClose={() => setDemandLetterMilestone(null)}
+            schedule={{
+              milestoneName: demandLetterMilestone.title,
+              milestoneCode: `MS_${String(demandLetterMilestone.index).padStart(2, "0")}`,
+              percentage:
+                totalPlan > 0
+                  ? Number(((demandLetterMilestone.amount / totalPlan) * 100).toFixed(1))
+                  : 0,
+              dueAmount:
+                demandLetterMilestone.dueAmount ??
+                Math.max(0, demandLetterMilestone.amount - (demandLetterMilestone.paidAmount || 0)),
+              dueDate: demandLetterMilestone.dueDate || getDefaultDueDate(),
+            }}
+            booking={{
+              bookingNumber: `UG-${String(customer.id).slice(-6).toUpperCase()}`,
+              agreementValue: totalPlan,
+              lead: {
+                name: customer.name,
+                phone: customer.phone,
+                email: customer.billingEmail || customer.email,
+              },
+              unit: {
+                unitNumber: customer.unit,
+                type: customer.category,
+                tower: { name: "UrbanGaon Axio" },
+              },
+              project: {
+                name: customer.project,
+                location: "Civil Lines, Jaipur, Rajasthan",
+                reraNumber: "RAJ/P/2026/AXIO",
+                organization: { name: "UrbanGaon Real Estate" },
+              },
+            }}
+          />
+        )}
+
+        {/* View Uploaded Document Modal */}
+        {viewingDoc && (
+          <div className="fixed inset-0 z-50 flex items-center justify-center p-3 sm:p-5 bg-slate-950/70 backdrop-blur-xs overflow-y-auto">
+            <div className="bg-white rounded-2xl w-full max-w-4xl max-h-[90dvh] shadow-2xl border border-slate-200 flex flex-col overflow-hidden animate-in zoom-in-95">
+              <div className="px-4 sm:px-5 py-3.5 border-b border-slate-200 flex items-center justify-between gap-3 bg-slate-50">
+                <div className="min-w-0">
+                  <h3 className="text-sm font-bold text-slate-900 truncate">{viewingDoc.name}</h3>
+                  <p className="text-[11px] text-slate-500 truncate">
+                    {viewingDoc.fileName} · Uploaded {viewingDoc.uploadedAt}
+                  </p>
+                </div>
+                <div className="flex items-center gap-2 flex-shrink-0">
+                  {getViewableDocUrl(viewingDoc) && (
+                    <>
+                      <a
+                        href={getViewableDocUrl(viewingDoc)}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        className="px-3 py-1.5 text-xs font-semibold rounded-lg bg-white hover:bg-slate-100 text-slate-700 border border-slate-200 inline-flex items-center gap-1.5 transition"
+                      >
+                        <ExternalLink className="w-3.5 h-3.5" />
+                        <span className="hidden sm:inline">Open</span>
+                      </a>
+                      <a
+                        href={getViewableDocUrl(viewingDoc)}
+                        download={viewingDoc.fileName}
+                        className="px-3 py-1.5 text-xs font-bold rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white inline-flex items-center gap-1.5 transition"
+                      >
+                        <Download className="w-3.5 h-3.5" />
+                        <span className="hidden sm:inline">Download</span>
+                      </a>
+                    </>
+                  )}
+                  <button
+                    type="button"
+                    onClick={() => setViewingDoc(null)}
+                    className="p-1.5 rounded-lg text-slate-400 hover:text-slate-700 hover:bg-slate-200/70 transition cursor-pointer"
+                    aria-label="Close viewer"
+                  >
+                    <X className="w-4 h-4" />
+                  </button>
+                </div>
               </div>
-              <div className="flex items-center justify-end gap-2 pt-2">
+
+              <div className="flex-1 bg-slate-100 min-h-[360px] flex items-center justify-center overflow-auto p-3">
+                {(() => {
+                  const url = getViewableDocUrl(viewingDoc);
+                  if (!url) {
+                    return (
+                      <div className="text-center p-8 max-w-sm space-y-2">
+                        <FileText className="w-10 h-10 text-slate-400 mx-auto" />
+                        <p className="text-xs font-bold text-slate-700">Preview unavailable for this saved file</p>
+                        <p className="text-[11px] text-slate-500">
+                          Files over 2MB are previewable in the session they are uploaded. Click the{" "}
+                          <strong>{viewingDoc.name}</strong> tab to re-upload and preview.
+                        </p>
+                      </div>
+                    );
+                  }
+
+                  const isPdf =
+                    viewingDoc.fileType?.includes("pdf") ||
+                    viewingDoc.fileName.toLowerCase().endsWith(".pdf");
+                  const isImage =
+                    viewingDoc.fileType?.startsWith("image/") ||
+                    /\.(png|jpe?g|gif|webp|bmp)$/i.test(viewingDoc.fileName);
+
+                  if (isPdf) {
+                    return (
+                      <iframe
+                        src={url}
+                        title={viewingDoc.name}
+                        className="w-full h-[70dvh] rounded-xl border border-slate-200 bg-white"
+                      />
+                    );
+                  }
+                  if (isImage) {
+                    return (
+                      <img
+                        src={url}
+                        alt={viewingDoc.name}
+                        className="max-w-full max-h-[70dvh] rounded-xl shadow-sm object-contain bg-white"
+                      />
+                    );
+                  }
+                  return (
+                    <div className="text-center p-8 space-y-3">
+                      <FileText className="w-10 h-10 text-slate-400 mx-auto" />
+                      <p className="text-xs font-bold text-slate-800">{viewingDoc.fileName}</p>
+                      <a
+                        href={url}
+                        download={viewingDoc.fileName}
+                        className="inline-flex items-center gap-1.5 px-4 py-2 text-xs font-bold rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white"
+                      >
+                        <Download className="w-3.5 h-3.5" />
+                        <span>Download File</span>
+                      </a>
+                    </div>
+                  );
+                })()}
+              </div>
+            </div>
+          </div>
+        )}
+
+        {/* Delete Document Confirmation Popup */}
+        {deletingDoc && (
+          <div className="fixed inset-0 z-50 flex items-center justify-center p-3 sm:p-4 bg-slate-950/60 backdrop-blur-xs overflow-y-auto">
+            <div className="bg-white rounded-2xl p-5 sm:p-6 max-w-md w-full shadow-2xl border border-slate-200 animate-in zoom-in-95 space-y-4">
+              <div className="flex items-start gap-3">
+                <div className="w-10 h-10 rounded-xl bg-rose-50 border border-rose-200 flex items-center justify-center flex-shrink-0">
+                  <Trash2 className="w-5 h-5 text-rose-600" />
+                </div>
+                <div className="min-w-0">
+                  <h3 className="text-sm font-bold text-slate-900">Delete Document?</h3>
+                  <p className="text-xs text-slate-500 mt-1 leading-relaxed">
+                    Are you sure you want to delete{" "}
+                    <strong className="text-slate-900">{deletingDoc.name}</strong> (
+                    {deletingDoc.fileName})? This will mark the document tab as missing.
+                  </p>
+                </div>
+              </div>
+
+              <div className="flex items-center justify-end gap-2 pt-1">
                 <button
                   type="button"
-                  onClick={() => setEditingMilestone(null)}
+                  onClick={() => setDeletingDoc(null)}
                   className="px-4 py-2 text-xs font-semibold rounded-xl border border-slate-200 text-slate-600 hover:bg-slate-50 cursor-pointer"
                 >
                   Cancel
                 </button>
                 <button
-                  type="submit"
-                  className="px-4 py-2 text-xs font-bold rounded-xl bg-[#3B8CFF] hover:bg-[#2570E8] text-white cursor-pointer"
-                >
-                  Save Milestone
-                </button>
-              </div>
-            </form>
-          </div>
-        </div>
-      )}
-
-      {/* Printable Demand Letter Modal */}
-      {demandLetterMilestone && (
-        <PrintableDemandLetter
-          isOpen={Boolean(demandLetterMilestone)}
-          onClose={() => setDemandLetterMilestone(null)}
-          schedule={{
-            milestoneName: demandLetterMilestone.title,
-            milestoneCode: `MS_${String(demandLetterMilestone.index).padStart(2, "0")}`,
-            percentage:
-              totalPlan > 0
-                ? Number(((demandLetterMilestone.amount / totalPlan) * 100).toFixed(1))
-                : 0,
-            dueAmount:
-              demandLetterMilestone.dueAmount ??
-              Math.max(0, demandLetterMilestone.amount - (demandLetterMilestone.paidAmount || 0)),
-            dueDate: demandLetterMilestone.dueDate || getDefaultDueDate(),
-          }}
-          booking={{
-            bookingNumber: `UG-${String(customer.id).slice(-6).toUpperCase()}`,
-            agreementValue: totalPlan,
-            lead: {
-              name: customer.name,
-              phone: customer.phone,
-              email: customer.billingEmail || customer.email,
-            },
-            unit: {
-              unitNumber: customer.unit,
-              type: customer.category,
-              tower: { name: "UrbanGaon Axio" },
-            },
-            project: {
-              name: customer.project,
-              location: "Civil Lines, Jaipur, Rajasthan",
-              reraNumber: "RAJ/P/2026/AXIO",
-              organization: { name: "UrbanGaon Real Estate" },
-            },
-          }}
-        />
-      )}
-
-      {/* View Uploaded Document Modal */}
-      {viewingDoc && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center p-3 sm:p-5 bg-slate-950/70 backdrop-blur-xs overflow-y-auto">
-          <div className="bg-white rounded-2xl w-full max-w-4xl max-h-[90dvh] shadow-2xl border border-slate-200 flex flex-col overflow-hidden animate-in zoom-in-95">
-            <div className="px-4 sm:px-5 py-3.5 border-b border-slate-200 flex items-center justify-between gap-3 bg-slate-50">
-              <div className="min-w-0">
-                <h3 className="text-sm font-bold text-slate-900 truncate">{viewingDoc.name}</h3>
-                <p className="text-[11px] text-slate-500 truncate">
-                  {viewingDoc.fileName} · Uploaded {viewingDoc.uploadedAt}
-                </p>
-              </div>
-              <div className="flex items-center gap-2 flex-shrink-0">
-                {getViewableDocUrl(viewingDoc) && (
-                  <>
-                    <a
-                      href={getViewableDocUrl(viewingDoc)}
-                      target="_blank"
-                      rel="noopener noreferrer"
-                      className="px-3 py-1.5 text-xs font-semibold rounded-lg bg-white hover:bg-slate-100 text-slate-700 border border-slate-200 inline-flex items-center gap-1.5 transition"
-                    >
-                      <ExternalLink className="w-3.5 h-3.5" />
-                      <span className="hidden sm:inline">Open</span>
-                    </a>
-                    <a
-                      href={getViewableDocUrl(viewingDoc)}
-                      download={viewingDoc.fileName}
-                      className="px-3 py-1.5 text-xs font-bold rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white inline-flex items-center gap-1.5 transition"
-                    >
-                      <Download className="w-3.5 h-3.5" />
-                      <span className="hidden sm:inline">Download</span>
-                    </a>
-                  </>
-                )}
-                <button
                   type="button"
-                  onClick={() => setViewingDoc(null)}
-                  className="p-1.5 rounded-lg text-slate-400 hover:text-slate-700 hover:bg-slate-200/70 transition cursor-pointer"
-                  aria-label="Close viewer"
+                  onClick={handleConfirmDeleteDoc}
+                  className="px-4 py-2 text-xs font-bold rounded-xl bg-rose-600 hover:bg-rose-700 text-white shadow-xs cursor-pointer"
                 >
-                  <X className="w-4 h-4" />
+                  Yes, Delete
                 </button>
               </div>
             </div>
-
-            <div className="flex-1 bg-slate-100 min-h-[360px] flex items-center justify-center overflow-auto p-3">
-              {(() => {
-                const url = getViewableDocUrl(viewingDoc);
-                if (!url) {
-                  return (
-                    <div className="text-center p-8 max-w-sm space-y-2">
-                      <FileText className="w-10 h-10 text-slate-400 mx-auto" />
-                      <p className="text-xs font-bold text-slate-700">Preview unavailable for this saved file</p>
-                      <p className="text-[11px] text-slate-500">
-                        Files over 2MB are previewable in the session they are uploaded. Click the{" "}
-                        <strong>{viewingDoc.name}</strong> tab to re-upload and preview.
-                      </p>
-                    </div>
-                  );
-                }
-
-                const isPdf =
-                  viewingDoc.fileType?.includes("pdf") ||
-                  viewingDoc.fileName.toLowerCase().endsWith(".pdf");
-                const isImage =
-                  viewingDoc.fileType?.startsWith("image/") ||
-                  /\.(png|jpe?g|gif|webp|bmp)$/i.test(viewingDoc.fileName);
-
-                if (isPdf) {
-                  return (
-                    <iframe
-                      src={url}
-                      title={viewingDoc.name}
-                      className="w-full h-[70dvh] rounded-xl border border-slate-200 bg-white"
-                    />
-                  );
-                }
-                if (isImage) {
-                  return (
-                    <img
-                      src={url}
-                      alt={viewingDoc.name}
-                      className="max-w-full max-h-[70dvh] rounded-xl shadow-sm object-contain bg-white"
-                    />
-                  );
-                }
-                return (
-                  <div className="text-center p-8 space-y-3">
-                    <FileText className="w-10 h-10 text-slate-400 mx-auto" />
-                    <p className="text-xs font-bold text-slate-800">{viewingDoc.fileName}</p>
-                    <a
-                      href={url}
-                      download={viewingDoc.fileName}
-                      className="inline-flex items-center gap-1.5 px-4 py-2 text-xs font-bold rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white"
-                    >
-                      <Download className="w-3.5 h-3.5" />
-                      <span>Download File</span>
-                    </a>
-                  </div>
-                );
-              })()}
-            </div>
           </div>
-        </div>
-      )}
+        )}
 
-      {/* Delete Document Confirmation Popup */}
-      {deletingDoc && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center p-3 sm:p-4 bg-slate-950/60 backdrop-blur-xs overflow-y-auto">
-          <div className="bg-white rounded-2xl p-5 sm:p-6 max-w-md w-full shadow-2xl border border-slate-200 animate-in zoom-in-95 space-y-4">
-            <div className="flex items-start gap-3">
-              <div className="w-10 h-10 rounded-xl bg-rose-50 border border-rose-200 flex items-center justify-center flex-shrink-0">
-                <Trash2 className="w-5 h-5 text-rose-600" />
-              </div>
-              <div className="min-w-0">
-                <h3 className="text-sm font-bold text-slate-900">Delete Document?</h3>
-                <p className="text-xs text-slate-500 mt-1 leading-relaxed">
-                  Are you sure you want to delete{" "}
-                  <strong className="text-slate-900">{deletingDoc.name}</strong> (
-                  {deletingDoc.fileName})? This will mark the document tab as missing.
-                </p>
-              </div>
-            </div>
-
-            <div className="flex items-center justify-end gap-2 pt-1">
-              <button
-                type="button"
-                onClick={() => setDeletingDoc(null)}
-                className="px-4 py-2 text-xs font-semibold rounded-xl border border-slate-200 text-slate-600 hover:bg-slate-50 cursor-pointer"
-              >
-                Cancel
-              </button>
-              <button
-                type="button"
-                onClick={handleConfirmDeleteDoc}
-                className="px-4 py-2 text-xs font-bold rounded-xl bg-rose-600 hover:bg-rose-700 text-white shadow-xs cursor-pointer"
-              >
-                Yes, Delete
-              </button>
-            </div>
-          </div>
-        </div>
-      )}
-
-      {/* Axio Area Statement & Cost Sheet Modal */}
-      <AxioCostSheetModal
-        isOpen={isCostSheetModalOpen}
-        onClose={() => setIsCostSheetModalOpen(false)}
-        customerName={customer.name}
-        initialUnitNumber={axioCostSheet.unit.unitNumber}
-        onApplyCostSheet={handleApplyAxioCostSheet}
-      />
-    </div>
-  );
+        {/* Axio Area Statement & Cost Sheet Modal */}
+        <AxioCostSheetModal
+          isOpen={isCostSheetModalOpen}
+          onClose={() => setIsCostSheetModalOpen(false)}
+          customerName={customer.name}
+          initialUnitNumber={axioCostSheet.unit.unitNumber}
+          onApplyCostSheet={handleApplyAxioCostSheet}
+        />
+      </div>
+      );
 }

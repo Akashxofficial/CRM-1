@@ -432,7 +432,7 @@ export function RecordPaymentModal({
             <div className="flex items-center justify-between">
               <label className="flex items-center gap-1.5 text-xs font-bold uppercase tracking-wider text-slate-600 dark:text-slate-300">
                 <HardHat className="w-3.5 h-3.5 text-blue-600" />
-                <span>Construction Stage (Axio 24-Stage CLP) *</span>
+                <span>Construction Stage (Axio 10-Stage CLP) *</span>
               </label>
               <span className="text-[10px] font-bold text-blue-600 dark:text-blue-400 bg-blue-50 dark:bg-blue-950/60 border border-blue-200 dark:border-blue-800 px-2 py-0.5 rounded-md">
                 {effectivePercentage}% of Unit Value
@@ -492,7 +492,7 @@ export function RecordPaymentModal({
                           : "bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300 hover:bg-slate-200"
                       }`}
                     >
-                      All (24)
+                      All ({URBANGAON_AXIO_CLP_STAGES.length})
                     </button>
                     <button
                       type="button"
