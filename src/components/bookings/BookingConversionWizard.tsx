@@ -86,7 +86,7 @@ export function BookingConversionWizard({
         <div className="p-4 sm:p-6 border-b border-slate-100 bg-gradient-to-r from-[#163C7A] via-[#1A57BD] to-[#3B8CFF] text-white flex items-center justify-between">
           <div>
             <div className="flex items-center gap-2 text-xs font-semibold uppercase tracking-wider text-[#B9D5FF]">
-              <Sparkles className="w-4 h-4" /> 1-Click Conversion Wizard
+              1-Click Conversion Wizard
             </div>
             <h2 className="text-lg sm:text-xl font-semibold mt-0.5">Convert Lead to Confirmed Booking</h2>
             <p className="text-xs text-slate-100 mt-1">

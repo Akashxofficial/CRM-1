@@ -1,7 +1,7 @@
 "use client";
 
 import { useState } from "react";
-import { Search, Sparkles, Building, Bell, Menu } from "lucide-react";
+import { Search, Building, Bell, Menu } from "lucide-react";
 import { SessionUser, ROLE_LABELS } from "@/lib/rbac";
 import { RoleSwitcherModal } from "./RoleSwitcherModal";
 import { GlobalSearchModal } from "./GlobalSearchModal";
@@ -69,7 +69,6 @@ export function Navbar({ user, projects, onToggleMobileMenu }: Props) {
             <span className="text-xs font-semibold text-slate-900 hidden sm:inline md:hidden">
               {roleBadge.label.split(" ")[0]}
             </span>
-            <Sparkles className="w-3.5 h-3.5 text-[#3B8CFF] flex-shrink-0" />
           </button>
 
           {/* Notification Icon */}

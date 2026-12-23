@@ -7,28 +7,33 @@ import {
   CheckCircle2,
   Layers,
   Printer,
-  Sparkles,
   Calculator,
   ArrowRight,
+  Tag,
+  Gift,
 } from "lucide-react";
 import { formatCurrency } from "@/lib/utils";
 import {
   AXIO_FLOORS,
   AxioCostSheetBreakdown,
+  AxioReferralScheme,
   AxioUnitCategory,
   AxioUnitSpec,
   FLOOR_BAND_REFERENCE,
+  REFERRAL_CODE_PRESETS,
   calculateAxioCostSheet,
   getAxioUnitByNumber,
   getAxioUnitsForFloor,
 } from "@/lib/axio-area-statement";
 import { URBANGAON_AXIO_CLP_STAGES } from "@/lib/axio-clp-plan";
+import { normalizeAxioUnitNumber, readInventorySyncMap } from "@/lib/inventory-sync";
 
 interface Props {
   isOpen: boolean;
   onClose: () => void;
   customerName: string;
   initialUnitNumber?: string;
+  initialReferral?: AxioReferralScheme | null;
   onApplyCostSheet: (breakdown: AxioCostSheetBreakdown) => void;
 }
 
@@ -37,6 +42,7 @@ export function AxioCostSheetModal({
   onClose,
   customerName,
   initialUnitNumber = "0101",
+  initialReferral = null,
   onApplyCostSheet,
 }: Props) {
   const initialUnit = useMemo(
@@ -48,6 +54,20 @@ export function AxioCostSheetModal({
   const [categoryFilter, setCategoryFilter] = useState<"ALL" | AxioUnitCategory>("ALL");
   const [selectedUnit, setSelectedUnit] = useState<AxioUnitSpec>(initialUnit);
   const [showFloorBands, setShowFloorBands] = useState(false);
+  const [mobileTab, setMobileTab] = useState<"selector" | "costsheet">("selector");
+
+  // Customer Referral Scheme state
+  const [appliedReferral, setAppliedReferral] = useState<AxioReferralScheme | null>(initialReferral);
+  const [isReferralOpen, setIsReferralOpen] = useState<boolean>(false);
+  const [refCodeInput, setRefCodeInput] = useState<string>(initialReferral?.code || "");
+  const [refFlatInput, setRefFlatInput] = useState<string>(initialReferral?.referrerFlatNo || "");
+  const [refDiscountType, setRefDiscountType] = useState<"FLAT" | "PERCENT">(
+    initialReferral?.discountType || "PERCENT"
+  );
+  const [refDiscountValue, setRefDiscountValue] = useState<string>(
+    initialReferral?.discountValue ? String(initialReferral.discountValue) : "1"
+  );
+  const [refError, setRefError] = useState<string>("");
 
   const floorUnits = useMemo(() => {
     const all = getAxioUnitsForFloor(selectedFloor);
@@ -55,7 +75,74 @@ export function AxioCostSheetModal({
     return all.filter((u) => u.category === categoryFilter);
   }, [selectedFloor, categoryFilter]);
 
-  const breakdown = useMemo(() => calculateAxioCostSheet(selectedUnit), [selectedUnit]);
+  const breakdown = useMemo(
+    () => calculateAxioCostSheet(selectedUnit, appliedReferral),
+    [selectedUnit, appliedReferral]
+  );
+
+  // Live lookup of referrer flat details from Area Statement + Inventory Sync
+  const referrerFlatLookup = useMemo(() => {
+    const cleanNo = normalizeAxioUnitNumber(refFlatInput);
+    if (!cleanNo) return null;
+    const unitMatch = getAxioUnitByNumber(cleanNo);
+    const invMap = typeof window !== "undefined" ? readInventorySyncMap() : {};
+    const syncMatch = invMap[cleanNo];
+    return {
+      unitNumber: cleanNo,
+      unitMatch,
+      customerName: syncMatch?.customerName,
+    };
+  }, [refFlatInput]);
+
+  const handleSelectReferralPreset = (preset: (typeof REFERRAL_CODE_PRESETS)[number]) => {
+    setRefCodeInput(preset.code);
+    setRefDiscountType(preset.discountType);
+    setRefDiscountValue(String(preset.discountValue));
+    setRefError("");
+  };
+
+  const handleApplyReferral = () => {
+    setRefError("");
+    const code = refCodeInput.trim().toUpperCase();
+    const rawFlat = refFlatInput.trim();
+    const cleanFlat = normalizeAxioUnitNumber(rawFlat) || rawFlat.toUpperCase();
+    const parsedVal = Number(refDiscountValue);
+
+    if (!code) {
+      setRefError("Please enter or select a Referral Code.");
+      return;
+    }
+    if (!rawFlat) {
+      setRefError("Please enter the Referrer's Flat No. (e.g. 0102).");
+      return;
+    }
+    if (cleanFlat === selectedUnit.unitNumber) {
+      setRefError(`Referrer Flat No. (${cleanFlat}) cannot be the same as the unit being booked.`);
+      return;
+    }
+    if (!parsedVal || parsedVal <= 0) {
+      setRefError("Please enter a valid referral discount value greater than 0.");
+      return;
+    }
+    if (refDiscountType === "PERCENT" && parsedVal > 20) {
+      setRefError("Percentage referral discount cannot exceed 20%.");
+      return;
+    }
+
+    setAppliedReferral({
+      code,
+      referrerFlatNo: cleanFlat,
+      referrerName: referrerFlatLookup?.customerName,
+      discountType: refDiscountType,
+      discountValue: parsedVal,
+    });
+    setIsReferralOpen(false);
+  };
+
+  const handleRemoveReferral = () => {
+    setAppliedReferral(null);
+    setRefError("");
+  };
 
   if (!isOpen) return null;
 
@@ -124,6 +211,7 @@ export function AxioCostSheetModal({
       <html>
         <head>
           <meta charset="utf-8" />
+          <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
           <title>UrbanGaon_AXIO_Cost_Sheet_Unit_${breakdown.unit.unitNumber}</title>
           <style>
             * { box-sizing: border-box; }
@@ -277,7 +365,22 @@ export function AxioCostSheetModal({
               align-items: center;
             }
             .grand-val { font-size: 20px; font-weight: 700; color: #ffffff; font-variant-numeric: tabular-nums; }
+            .table-wrap { width: 100%; overflow-x: auto; -webkit-overflow-scrolling: touch; }
             .page-break { page-break-before: always; margin-top: 26px; }
+            @media (max-width: 640px) {
+              .toolbar { flex-direction: column; align-items: stretch; padding: 12px 14px; }
+              .toolbar-actions { justify-content: stretch; }
+              .toolbar-actions .btn { flex: 1; justify-content: center; }
+              .sheet { margin: 10px; padding: 16px; border-radius: 12px; }
+              .logo-strip { gap: 10px; }
+              .logo-ug { height: 34px; }
+              .logo-axio { height: 40px; }
+              .header { flex-direction: column; gap: 8px; }
+              .header > div:last-child { text-align: left !important; }
+              .grid4 { grid-template-columns: repeat(2, 1fr); }
+              .grand { flex-direction: column; align-items: flex-start; gap: 6px; }
+              table { font-size: 11px; }
+            }
             @media print {
               body { background: #ffffff; }
               .toolbar { display: none !important; }
@@ -335,11 +438,17 @@ export function AxioCostSheetModal({
                 <tr><td style="padding:8px 10px;border:1px solid #e2e8f0;">Basic Value (BV) — ${breakdown.floorBandLabel}</td><td style="padding:8px 10px;border:1px solid #e2e8f0;text-align:right;font-variant-numeric:tabular-nums;">${formatCurrency(breakdown.basicValue)}</td></tr>
                 <tr><td style="padding:8px 10px;border:1px solid #e2e8f0;">Floor Rise PLC (${breakdown.floorPlcPercent}%)</td><td style="padding:8px 10px;border:1px solid #e2e8f0;text-align:right;font-variant-numeric:tabular-nums;">${formatCurrency(breakdown.floorPlcAmount)}</td></tr>
                 <tr><td style="padding:8px 10px;border:1px solid #e2e8f0;">Corner Flat PLC (${breakdown.cornerPlcPercent}%)</td><td style="padding:8px 10px;border:1px solid #e2e8f0;text-align:right;font-variant-numeric:tabular-nums;">${formatCurrency(breakdown.cornerPlcAmount)}</td></tr>
-                <tr style="background:#eff6ff;"><td style="padding:9px 10px;border:1px solid #bfdbfe;font-weight:700;color:#1e3a8a;">Cost of Apartment — Agreement Value (BV + PLC)</td><td style="padding:9px 10px;border:1px solid #bfdbfe;text-align:right;font-weight:700;color:#1e3a8a;font-variant-numeric:tabular-nums;">${formatCurrency(breakdown.agreementValue)}</td></tr>
+                ${
+                  breakdown.referral && breakdown.referralDiscountAmount > 0
+                    ? `<tr style="background:#f0fdf4;"><td style="padding:8px 10px;border:1px solid #bbf7d0;color:#166534;font-weight:600;">Less: Customer Referral Discount (Code: <strong>${breakdown.referral.code}</strong> · Ref Flat: <strong>${breakdown.referral.referrerFlatNo}</strong>${breakdown.referral.referrerName ? ` — ${breakdown.referral.referrerName}` : ""})</td><td style="padding:8px 10px;border:1px solid #bbf7d0;text-align:right;color:#166534;font-weight:700;font-variant-numeric:tabular-nums;">- ${formatCurrency(breakdown.referralDiscountAmount)}</td></tr>`
+                    : ""
+                }
+                <tr style="background:#eff6ff;"><td style="padding:9px 10px;border:1px solid #bfdbfe;font-weight:700;color:#1e3a8a;">Cost of Apartment — ${breakdown.referral ? "Net " : ""}Agreement Value (${breakdown.referral ? "BV + PLC − Referral" : "BV + PLC"})</td><td style="padding:9px 10px;border:1px solid #bfdbfe;text-align:right;font-weight:700;color:#1e3a8a;font-variant-numeric:tabular-nums;">${formatCurrency(breakdown.agreementValue)}</td></tr>
               </tbody>
             </table>
 
             <h2>B. Additional Deposits &amp; Infrastructure Charges (incl. 18% GST)</h2>
+            <div class="table-wrap">
             <table>
               <thead>
                 <tr>
@@ -358,6 +467,7 @@ export function AxioCostSheetModal({
                 </tr>
               </tbody>
             </table>
+            </div>
 
             <div class="grand">
               <div>
@@ -413,48 +523,90 @@ export function AxioCostSheetModal({
   };
 
   return (
-    <div className="fixed inset-0 z-50 bg-slate-900/50 backdrop-blur-xs flex items-center justify-center p-3 sm:p-5">
-      <div className="bg-white w-full max-w-6xl max-h-[92vh] rounded-2xl shadow-2xl border border-slate-200 flex flex-col overflow-hidden animate-in fade-in zoom-in-95 duration-150">
-        {/* Top Header */}
-        <div className="px-5 py-4 border-b border-slate-200/90 flex flex-wrap items-center justify-between gap-3 bg-gradient-to-r from-[#F0F6FF] via-white to-white">
-          <div className="flex items-center gap-3">
-            <div className="w-9 h-9 rounded-xl bg-[#3B8CFF] text-white flex items-center justify-center shadow-sm">
-              <Calculator className="w-4.5 h-4.5" />
+    <div className="fixed inset-0 z-50 bg-slate-900/50 backdrop-blur-xs flex items-end sm:items-center justify-center p-0 sm:p-4 lg:p-5">
+      <div className="bg-white w-full max-w-6xl h-[100dvh] sm:h-auto sm:max-h-[92dvh] rounded-none sm:rounded-2xl shadow-2xl border-0 sm:border border-slate-200 flex flex-col overflow-hidden animate-in fade-in zoom-in-95 duration-150">
+        {/* Top Header (Safe-area aware for iPhone Dynamic Island & Android status bar) */}
+        <div className="px-3.5 sm:px-5 py-3 sm:py-4 pt-safe border-b border-slate-200/90 flex items-center justify-between gap-2.5 bg-gradient-to-r from-[#F0F6FF] via-white to-white flex-shrink-0">
+          <div className="flex items-center gap-2.5 sm:gap-3 min-w-0">
+            <div className="w-8 h-8 sm:w-9 sm:h-9 rounded-xl bg-[#3B8CFF] text-white flex items-center justify-center shadow-sm flex-shrink-0">
+              <Calculator className="w-4 h-4 sm:w-4.5 sm:h-4.5" />
             </div>
-            <div>
-              <div className="flex items-center gap-2 flex-wrap">
-                <h2 className="text-sm sm:text-base font-bold text-slate-900 font-heading">
-                  UrbanGaon AXIO — Area Statement &amp; Cost Sheet
-                </h2>
-              </div>
-              <p className="text-[11px] text-slate-500">
+            <div className="min-w-0">
+              <h2 className="text-xs sm:text-base font-bold text-slate-900 font-heading truncate">
+                UrbanGaon AXIO — Area Statement &amp; Cost Sheet
+              </h2>
+              <p className="text-[11px] text-slate-500 truncate">
                 Select Floor &amp; Unit for <strong>{customerName}</strong>
               </p>
             </div>
           </div>
 
-          <div className="flex items-center gap-2">
+          <div className="flex items-center gap-1.5 sm:gap-2 flex-shrink-0">
             <button
               type="button"
               onClick={() => setShowFloorBands((v) => !v)}
-              className="px-3 py-1.5 text-xs font-semibold rounded-xl bg-white hover:bg-slate-100 text-slate-700 border border-slate-200 transition cursor-pointer"
+              className="px-2.5 sm:px-3 py-1.5 text-[11px] sm:text-xs font-semibold rounded-xl bg-white hover:bg-slate-100 text-slate-700 border border-slate-200 transition cursor-pointer whitespace-nowrap"
             >
-              {showFloorBands ? "Hide Floor Bands" : "View Floor Band PLC Rates"}
+              <span className="hidden sm:inline">
+                {showFloorBands ? "Hide Floor Bands" : "View Floor Band PLC Rates"}
+              </span>
+              <span className="sm:hidden">{showFloorBands ? "Hide PLC" : "PLC Rates"}</span>
             </button>
             <button
               type="button"
               onClick={onClose}
-              className="p-1.5 rounded-xl text-slate-400 hover:text-slate-700 hover:bg-slate-100 transition cursor-pointer"
+              aria-label="Close modal"
+              className="p-2 rounded-xl text-slate-400 hover:text-slate-700 hover:bg-slate-100 transition cursor-pointer"
             >
               <X className="w-5 h-5" />
             </button>
           </div>
         </div>
 
+        {/* Mobile / Tablet 2-Tab Switcher (< lg) */}
+        <div className="lg:hidden px-3.5 py-2 bg-slate-50 border-b border-slate-200 grid grid-cols-2 gap-1.5 flex-shrink-0">
+          <button
+            type="button"
+            onClick={() => setMobileTab("selector")}
+            className={`py-2 px-3 rounded-xl text-xs font-bold transition cursor-pointer flex items-center justify-center gap-1.5 ${
+              mobileTab === "selector"
+                ? "bg-[#3B8CFF] text-white shadow-xs"
+                : "bg-white text-slate-600 border border-slate-200"
+            }`}
+          >
+            <span>1. Floor &amp; Unit</span>
+            <span
+              className={`text-[10px] px-1.5 py-0.5 rounded-full ${
+                mobileTab === "selector" ? "bg-white/20 text-white" : "bg-slate-100 text-slate-600"
+              }`}
+            >
+              {breakdown.unit.unitNumber}
+            </span>
+          </button>
+          <button
+            type="button"
+            onClick={() => setMobileTab("costsheet")}
+            className={`py-2 px-3 rounded-xl text-xs font-bold transition cursor-pointer flex items-center justify-center gap-1.5 ${
+              mobileTab === "costsheet"
+                ? "bg-[#3B8CFF] text-white shadow-xs"
+                : "bg-white text-slate-600 border border-slate-200"
+            }`}
+          >
+            <span>2. Cost Sheet</span>
+            <span
+              className={`text-[10px] px-1.5 py-0.5 rounded-full tabular-nums ${
+                mobileTab === "costsheet" ? "bg-white/20 text-white" : "bg-blue-50 text-[#2570E8]"
+              }`}
+            >
+              {formatCurrency(breakdown.grandTotal)}
+            </span>
+          </button>
+        </div>
+
         {/* Optional Floor Band Reference Strip */}
         {showFloorBands && (
           <div className="px-5 py-3 bg-indigo-50/60 border-b border-indigo-100">
-            <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 text-[11px]">
+            <div className="grid grid-cols-2 sm:grid-cols-5 gap-2 text-[11px]">
               {FLOOR_BAND_REFERENCE.map((b) => (
                 <div key={b.band} className="p-2 rounded-xl bg-white border border-indigo-100">
                   <div className="font-bold text-slate-900">{b.band}</div>
@@ -471,28 +623,32 @@ export function AxioCostSheetModal({
           </div>
         )}
 
-        {/* Main 2-Column Body (Independent column scroll — zero dead whitespace) */}
-        <div className="flex-1 min-h-0 overflow-y-auto lg:overflow-hidden grid grid-cols-1 lg:grid-cols-12 divide-y lg:divide-y-0 lg:divide-x divide-slate-200">
+        {/* Main 2-Column Body (Desktop: side-by-side independent scroll · Mobile/Tablet: active tab full-height scroll) */}
+        <div className="flex-1 min-h-0 overflow-hidden grid grid-cols-1 lg:grid-cols-12 lg:divide-x divide-slate-200">
           {/* LEFT: Floor & Unit Selector (5 cols) */}
-          <div className="lg:col-span-5 p-4 flex flex-col min-h-0 gap-3 bg-slate-50/40">
+          <div
+            className={`lg:col-span-5 p-3.5 sm:p-4 flex-col min-h-0 gap-3 bg-slate-50/40 ${
+              mobileTab === "selector" ? "flex" : "hidden lg:flex"
+            }`}
+          >
             <div className="space-y-2 flex-shrink-0">
               <div className="flex items-center justify-between gap-2">
                 <label className="text-xs font-bold text-slate-700 flex items-center gap-1.5">
                   <Layers className="w-3.5 h-3.5 text-[#3B8CFF]" />
-                  <span>1. Select Floor (1 – 17)</span>
+                  <span>1. Select Floor (1 – {AXIO_FLOORS.length})</span>
                 </label>
                 <span className="text-[11px] font-semibold text-slate-500">
                   {floorUnits.length} units on Floor {selectedFloor}
                 </span>
               </div>
 
-              <div className="flex flex-wrap gap-1">
+              <div className="flex flex-wrap gap-1.5 sm:gap-1">
                 {AXIO_FLOORS.map((f) => (
                   <button
                     key={f}
                     type="button"
                     onClick={() => handleFloorChange(f)}
-                    className={`w-7 h-7 rounded-lg text-xs font-bold border transition cursor-pointer ${selectedFloor === f
+                    className={`min-w-[34px] h-8 sm:min-w-0 sm:w-7 sm:h-7 rounded-lg text-xs font-bold border transition cursor-pointer ${selectedFloor === f
                       ? "bg-[#3B8CFF] text-white border-[#3B8CFF] shadow-xs"
                       : "bg-white text-slate-600 border-slate-200 hover:bg-[#F0F6FF] hover:text-[#2570E8]"
                       }`}
@@ -504,7 +660,7 @@ export function AxioCostSheetModal({
             </div>
 
             {/* Category Filter */}
-            <div className="flex items-center gap-1.5 flex-shrink-0">
+            <div className="flex items-center gap-1.5 flex-shrink-0 overflow-x-auto pb-0.5">
               {(
                 [
                   { key: "ALL", label: "All Units" },
@@ -516,7 +672,7 @@ export function AxioCostSheetModal({
                   key={tab.key}
                   type="button"
                   onClick={() => setCategoryFilter(tab.key)}
-                  className={`px-2.5 py-1 rounded-lg text-[11px] font-bold border transition cursor-pointer ${categoryFilter === tab.key
+                  className={`px-3 sm:px-2.5 py-1.5 sm:py-1 rounded-lg text-[11px] font-bold border transition cursor-pointer whitespace-nowrap flex-shrink-0 ${categoryFilter === tab.key
                     ? "bg-[#3B8CFF] text-white border-[#3B8CFF]"
                     : "bg-white text-slate-600 border-slate-200 hover:bg-[#F0F6FF]"
                     }`}
@@ -528,11 +684,16 @@ export function AxioCostSheetModal({
 
             {/* Unit Grid — stretches to fill full left-panel height */}
             <div className="flex flex-col flex-1 min-h-0 gap-1.5">
-              <div className="text-xs font-bold text-slate-700 flex items-center gap-1.5 flex-shrink-0">
-                <Building2 className="w-3.5 h-3.5 text-[#3B8CFF]" />
-                <span>2. Select Unit Number</span>
+              <div className="text-xs font-bold text-slate-700 flex items-center justify-between gap-1.5 flex-shrink-0">
+                <span className="flex items-center gap-1.5">
+                  <Building2 className="w-3.5 h-3.5 text-[#3B8CFF]" />
+                  <span>2. Select Unit Number</span>
+                </span>
+                <span className="lg:hidden text-[10px] font-semibold text-[#3B8CFF]">
+                  Tap a unit to view cost sheet
+                </span>
               </div>
-              <div className="grid grid-cols-2 gap-2 flex-1 min-h-[220px] overflow-y-auto pr-1 content-start">
+              <div className="grid grid-cols-2 gap-2 flex-1 min-h-0 overflow-y-auto pr-1 content-start pb-2">
                 {floorUnits.map((u) => {
                   const isSelected = selectedUnit.unitNumber === u.unitNumber;
                   const preview = calculateAxioCostSheet(u);
@@ -540,8 +701,13 @@ export function AxioCostSheetModal({
                     <button
                       key={u.unitNumber}
                       type="button"
-                      onClick={() => setSelectedUnit(u)}
-                      className={`p-2.5 rounded-xl border text-left transition cursor-pointer ${isSelected
+                      onClick={() => {
+                        setSelectedUnit(u);
+                        if (typeof window !== "undefined" && window.innerWidth < 1024) {
+                          setMobileTab("costsheet");
+                        }
+                      }}
+                      className={`p-2.5 rounded-xl border text-left transition cursor-pointer min-w-0 ${isSelected
                         ? "bg-[#F0F6FF] border-[#3B8CFF] ring-2 ring-[#3B8CFF]/20"
                         : "bg-white border-slate-200 hover:border-blue-300"
                         }`}
@@ -581,7 +747,11 @@ export function AxioCostSheetModal({
           </div>
 
           {/* RIGHT: Sorted Live Cost Sheet Breakdown (7 cols) */}
-          <div className="lg:col-span-7 p-4 space-y-3 lg:overflow-y-auto">
+          <div
+            className={`lg:col-span-7 p-3.5 sm:p-4 space-y-3 overflow-y-auto min-h-0 ${
+              mobileTab === "costsheet" ? "block" : "hidden lg:block"
+            }`}
+          >
             {/* Unit Particulars & Area Statement */}
             <div className="p-3.5 rounded-xl bg-slate-50 border border-slate-200/80 space-y-2.5">
               <div className="flex flex-wrap items-center justify-between gap-2">
@@ -652,8 +822,200 @@ export function AxioCostSheetModal({
                   </span>
                   <span className="font-semibold text-slate-800">{formatCurrency(breakdown.cornerPlcAmount)}</span>
                 </div>
+
+                {/* Customer Referral Scheme Row */}
+                <div className="px-3.5 py-2.5 bg-slate-50/70 space-y-2.5">
+                  {breakdown.referral && breakdown.referralDiscountAmount > 0 && !isReferralOpen ? (
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <div className="min-w-0">
+                        <div className="flex items-center gap-1.5 flex-wrap">
+                          <Gift className="w-3.5 h-3.5 text-emerald-600 flex-shrink-0" />
+                          <span className="font-bold text-emerald-700">
+                            Customer Referral Discount
+                          </span>
+                          <span className="text-[10px] font-bold px-1.5 py-0.5 rounded bg-emerald-100 text-emerald-800 border border-emerald-200">
+                            {breakdown.referral.code}
+                          </span>
+                          <span className="text-[10px] font-semibold px-1.5 py-0.5 rounded bg-blue-50 text-[#2570E8] border border-blue-200">
+                            Ref Flat: {breakdown.referral.referrerFlatNo}
+                            {breakdown.referral.referrerName ? ` (${breakdown.referral.referrerName})` : ""}
+                          </span>
+                        </div>
+                      </div>
+                      <div className="flex items-center gap-2.5">
+                        <span className="font-bold text-emerald-700 tabular-nums">
+                          - {formatCurrency(breakdown.referralDiscountAmount)}
+                        </span>
+                        <button
+                          type="button"
+                          onClick={() => setIsReferralOpen(true)}
+                          className="text-[11px] font-semibold text-[#3B8CFF] hover:underline cursor-pointer"
+                        >
+                          Edit
+                        </button>
+                        <button
+                          type="button"
+                          onClick={handleRemoveReferral}
+                          className="text-[11px] font-semibold text-rose-600 hover:underline cursor-pointer"
+                        >
+                          Remove
+                        </button>
+                      </div>
+                    </div>
+                  ) : (
+                    <div className="space-y-2.5">
+                      <div className="flex items-center justify-between gap-2">
+                        <span className="text-[11px] font-bold text-slate-700 flex items-center gap-1.5">
+                          <Tag className="w-3.5 h-3.5 text-[#3B8CFF]" />
+                          <span>Customer Referral Scheme</span>
+                        </span>
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setIsReferralOpen((v) => !v);
+                            setRefError("");
+                          }}
+                          className="text-[11px] font-bold text-[#3B8CFF] hover:text-[#2570E8] cursor-pointer"
+                        >
+                          {isReferralOpen ? "Close" : "+ Apply Referral Code"}
+                        </button>
+                      </div>
+
+                      {isReferralOpen && (
+                        <div className="p-3 rounded-xl bg-white border border-blue-200/80 space-y-2.5">
+                          {/* Quick Preset Referral Codes */}
+                          <div className="flex items-center gap-1.5 flex-wrap">
+                            <span className="text-[10px] font-semibold text-slate-400">Presets:</span>
+                            {REFERRAL_CODE_PRESETS.map((p) => (
+                              <button
+                                key={p.code}
+                                type="button"
+                                onClick={() => handleSelectReferralPreset(p)}
+                                className={`px-2 py-0.5 rounded-lg text-[10px] font-bold border transition cursor-pointer ${
+                                  refCodeInput.toUpperCase() === p.code
+                                    ? "bg-[#3B8CFF] text-white border-[#3B8CFF]"
+                                    : "bg-[#F0F6FF] text-[#2570E8] border-blue-200 hover:bg-blue-100"
+                                }`}
+                              >
+                                {p.code} ({p.label})
+                              </button>
+                            ))}
+                          </div>
+
+                          {/* Inputs: Referral Code, Referrer Flat No., Discount Value */}
+                          <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
+                            <div>
+                              <label className="text-[10px] font-bold uppercase text-slate-400 block mb-1">
+                                Referral Code *
+                              </label>
+                              <input
+                                type="text"
+                                placeholder="e.g. UGREF1"
+                                value={refCodeInput}
+                                onChange={(e) => {
+                                  const val = e.target.value.toUpperCase();
+                                  setRefCodeInput(val);
+                                  const preset = REFERRAL_CODE_PRESETS.find((p) => p.code === val);
+                                  if (preset) {
+                                    setRefDiscountType(preset.discountType);
+                                    setRefDiscountValue(String(preset.discountValue));
+                                  }
+                                  setRefError("");
+                                }}
+                                className="w-full px-2.5 py-1.5 text-xs font-bold uppercase rounded-lg bg-slate-50 border border-slate-200 text-slate-900"
+                              />
+                            </div>
+
+                            <div>
+                              <label className="text-[10px] font-bold uppercase text-slate-400 block mb-1">
+                                Referrer Flat No. *
+                              </label>
+                              <input
+                                type="text"
+                                placeholder="e.g. 0102"
+                                value={refFlatInput}
+                                onChange={(e) => {
+                                  setRefFlatInput(e.target.value);
+                                  setRefError("");
+                                }}
+                                className="w-full px-2.5 py-1.5 text-xs font-bold rounded-lg bg-slate-50 border border-slate-200 text-slate-900"
+                              />
+                              {referrerFlatLookup?.unitMatch && (
+                                <span className="text-[10px] text-emerald-600 font-semibold block mt-0.5 truncate">
+                                  ✓ {referrerFlatLookup.unitMatch.unitName}
+                                  {referrerFlatLookup.customerName
+                                    ? ` · ${referrerFlatLookup.customerName}`
+                                    : ""}
+                                </span>
+                              )}
+                            </div>
+
+                            <div>
+                              <label className="text-[10px] font-bold uppercase text-slate-400 block mb-1">
+                                Discount ({refDiscountType === "PERCENT" ? "%" : "₹"})
+                              </label>
+                              <div className="flex items-center gap-1">
+                                <input
+                                  type="number"
+                                  min={0}
+                                  step={refDiscountType === "PERCENT" ? "0.25" : "1000"}
+                                  value={refDiscountValue}
+                                  onChange={(e) => {
+                                    setRefDiscountValue(e.target.value);
+                                    setRefError("");
+                                  }}
+                                  className="w-full px-2.5 py-1.5 text-xs font-bold rounded-lg bg-slate-50 border border-slate-200 text-slate-900 tabular-nums"
+                                />
+                                <button
+                                  type="button"
+                                  onClick={() => {
+                                    const nextType = refDiscountType === "PERCENT" ? "FLAT" : "PERCENT";
+                                    setRefDiscountType(nextType);
+                                    setRefDiscountValue(nextType === "PERCENT" ? "1" : "50000");
+                                  }}
+                                  className="px-2 py-1.5 text-[11px] font-bold rounded-lg bg-slate-100 hover:bg-slate-200 text-slate-700 border border-slate-200 cursor-pointer flex-shrink-0"
+                                  title="Toggle % or Flat ₹"
+                                >
+                                  {refDiscountType === "PERCENT" ? "%" : "₹"}
+                                </button>
+                              </div>
+                            </div>
+                          </div>
+
+                          {refError && (
+                            <p className="text-[11px] font-semibold text-rose-600">{refError}</p>
+                          )}
+
+                          <div className="flex items-center justify-end gap-2">
+                            <button
+                              type="button"
+                              onClick={() => {
+                                setIsReferralOpen(false);
+                                setRefError("");
+                              }}
+                              className="px-2.5 py-1 text-[11px] font-semibold text-slate-500 hover:text-slate-700 cursor-pointer"
+                            >
+                              Cancel
+                            </button>
+                            <button
+                              type="button"
+                              onClick={handleApplyReferral}
+                              className="px-3 py-1.5 text-[11px] font-bold rounded-lg bg-[#3B8CFF] hover:bg-[#2570E8] text-white transition cursor-pointer"
+                            >
+                              Apply Referral Discount
+                            </button>
+                          </div>
+                        </div>
+                      )}
+                    </div>
+                  )}
+                </div>
+
                 <div className="px-3.5 py-2.5 bg-[#F0F6FF] flex items-center justify-between font-bold text-[#1E40AF]">
-                  <span>Cost of Apartment — Agreement Value (BV + PLC)</span>
+                  <span>
+                    Cost of Apartment — {breakdown.referral ? "Net " : ""}Agreement Value (
+                    {breakdown.referral ? "BV + PLC − Referral" : "BV + PLC"})
+                  </span>
                   <span className="text-sm font-bold">{formatCurrency(breakdown.agreementValue)}</span>
                 </div>
               </div>
@@ -664,7 +1026,35 @@ export function AxioCostSheetModal({
               <div className="px-3.5 py-2 bg-slate-50 border-b border-slate-200 font-bold text-slate-700">
                 B. Additional Deposits &amp; Infrastructure Charges (incl. 18% GST)
               </div>
-              <div className="overflow-x-auto">
+
+              {/* Mobile Stacked Breakdown (< sm) — zero horizontal overflow on iPhone/Android */}
+              <div className="sm:hidden divide-y divide-slate-100 tabular-nums">
+                {breakdown.additionalCosts.map((row) => (
+                  <div key={row.label} className="p-3 space-y-1">
+                    <div className="flex items-start justify-between gap-2">
+                      <div className="min-w-0">
+                        <div className="font-semibold text-slate-800 text-xs leading-snug">{row.label}</div>
+                        <div className="text-[10px] text-slate-400">{row.rateNote}</div>
+                      </div>
+                      <span className="font-bold text-slate-900 text-xs whitespace-nowrap">
+                        {formatCurrency(row.totalCost)}
+                      </span>
+                    </div>
+                    <div className="flex items-center gap-3 text-[10px] text-slate-500">
+                      <span>Basic: {formatCurrency(row.basicCost)}</span>
+                      <span>SGST: {formatCurrency(row.sgst)}</span>
+                      <span>CGST: {formatCurrency(row.cgst)}</span>
+                    </div>
+                  </div>
+                ))}
+                <div className="px-3 py-2.5 bg-slate-50 flex items-center justify-between font-bold text-slate-900">
+                  <span>Total Additional Deposits (AC)</span>
+                  <span>{formatCurrency(breakdown.totalAdditionalCost)}</span>
+                </div>
+              </div>
+
+              {/* Tablet & Desktop Table (sm+) */}
+              <div className="hidden sm:block overflow-x-auto">
                 <table className="w-full text-left text-[11px]">
                   <thead className="bg-slate-50/70 text-[10px] uppercase text-slate-400 border-b border-slate-100">
                     <tr>
@@ -726,22 +1116,31 @@ export function AxioCostSheetModal({
           </div>
         </div>
 
-        {/* Footer Actions */}
-        <div className="px-5 py-3.5 border-t border-slate-200 bg-slate-50/80 flex flex-wrap items-center justify-between gap-3">
-          <button
-            type="button"
-            onClick={openPrintPdfTab}
-            className="px-3.5 py-2 text-xs font-bold rounded-xl bg-white hover:bg-slate-100 text-slate-700 border border-slate-200 inline-flex items-center gap-1.5 transition cursor-pointer"
-          >
-            <Printer className="w-3.5 h-3.5" />
-            <span>Print / PDF Preview</span>
-          </button>
-
-          <div className="flex items-center gap-2">
+        {/* Footer Actions (Safe-area aware for iPhone Home Indicator & Android Nav Bar) */}
+        <div className="px-3.5 sm:px-5 py-3 sm:py-3.5 pb-safe border-t border-slate-200 bg-slate-50/90 flex flex-col-reverse sm:flex-row sm:items-center justify-between gap-2.5 flex-shrink-0">
+          <div className="flex items-center justify-between sm:justify-start gap-2">
+            <button
+              type="button"
+              onClick={openPrintPdfTab}
+              className="flex-1 sm:flex-initial justify-center px-3.5 py-2.5 sm:py-2 text-xs font-bold rounded-xl bg-white hover:bg-slate-100 text-slate-700 border border-slate-200 inline-flex items-center gap-1.5 transition cursor-pointer"
+            >
+              <Printer className="w-3.5 h-3.5" />
+              <span>Print / PDF Preview</span>
+            </button>
             <button
               type="button"
               onClick={onClose}
-              className="px-3.5 py-2 text-xs font-semibold rounded-xl text-slate-600 hover:bg-slate-200/60 transition cursor-pointer"
+              className="sm:hidden px-3.5 py-2.5 text-xs font-semibold rounded-xl text-slate-600 bg-white border border-slate-200 hover:bg-slate-100 transition cursor-pointer"
+            >
+              Cancel
+            </button>
+          </div>
+
+          <div className="flex items-center gap-2 w-full sm:w-auto">
+            <button
+              type="button"
+              onClick={onClose}
+              className="hidden sm:inline-flex px-3.5 py-2 text-xs font-semibold rounded-xl text-slate-600 hover:bg-slate-200/60 transition cursor-pointer"
             >
               Cancel
             </button>
@@ -752,11 +1151,11 @@ export function AxioCostSheetModal({
                 openPrintPdfTab();
                 onClose();
               }}
-              className="px-4 py-2 text-xs font-bold rounded-xl bg-[#3B8CFF] hover:bg-[#2570E8] text-white shadow-sm inline-flex items-center gap-1.5 transition cursor-pointer"
+              className="w-full sm:w-auto justify-center px-4 py-2.5 sm:py-2 text-xs font-bold rounded-xl bg-[#3B8CFF] hover:bg-[#2570E8] text-white shadow-sm inline-flex items-center gap-1.5 transition cursor-pointer"
             >
-              <CheckCircle2 className="w-4 h-4" />
-              <span>Apply Unit {breakdown.unit.unitNumber} &amp; Sync Payment Plan</span>
-              <ArrowRight className="w-3.5 h-3.5" />
+              <CheckCircle2 className="w-4 h-4 flex-shrink-0" />
+              <span className="truncate">Apply Unit {breakdown.unit.unitNumber} &amp; Sync Payment Plan</span>
+              <ArrowRight className="w-3.5 h-3.5 flex-shrink-0" />
             </button>
           </div>
         </div>

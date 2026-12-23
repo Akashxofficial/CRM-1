@@ -1025,8 +1025,7 @@ export function UrbanGaonEnquiryModal({
                 onClick={onOpenPipeline}
                 className="px-3 py-1.5 rounded-xl border border-slate-200 bg-white hover:bg-slate-50 text-slate-700 text-xs font-semibold flex items-center gap-1.5 shadow-2xs transition cursor-pointer"
               >
-                <Sparkles className="w-3.5 h-3.5 text-[#3B8CFF]" />
-                <span>Pipeline & Timeline</span>
+                <span>Pipeline &amp; Timeline</span>
               </button>
             )}
             <button

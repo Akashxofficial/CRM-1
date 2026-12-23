@@ -3,7 +3,7 @@
 import { useState, useMemo, useTransition, useRef } from "react";
 import {
   X,
-  Sparkles,
+  Layers,
   Upload,
   Plus,
   Building2,
@@ -491,7 +491,7 @@ export function AddInventoryModal({
                   : "bg-slate-100 text-slate-600 hover:bg-slate-200"
               }`}
             >
-              <Sparkles className="w-3.5 h-3.5" />
+              <Layers className="w-3.5 h-3.5" />
               Generate
             </button>
 
@@ -1287,7 +1287,7 @@ export function AddInventoryModal({
             ) : activeTab === "single" ? (
               <Plus className="w-4 h-4" />
             ) : (
-              <Sparkles className="w-4 h-4" />
+              <Layers className="w-4 h-4" />
             )}
             {activeTab === "import"
               ? `Import ${generatedUnits.length} units from CSV`

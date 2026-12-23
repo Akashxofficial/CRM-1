@@ -1,6 +1,6 @@
 "use client";
 
-import { CheckCircle2, Phone, MapPin, Check, Trophy, Sparkles } from "lucide-react";
+import { CheckCircle2, Phone, MapPin, Check, Trophy } from "lucide-react";
 
 interface Props {
   userName: string;
@@ -124,7 +124,6 @@ export function TodayView({ userName = "Demo", tasks = [] }: Props) {
           {/* Next up Card */}
           <div className="p-5 rounded-2xl bg-white border border-slate-200/90 shadow-2xs">
             <div className="flex items-center gap-2 text-xs font-bold text-slate-800 uppercase tracking-wider mb-4">
-              <Sparkles className="w-4 h-4 text-[#3B8CFF]" />
               <span>Next up</span>
             </div>
             <p className="text-xs text-slate-400 py-6 text-center">

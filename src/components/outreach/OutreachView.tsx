@@ -1,7 +1,7 @@
 "use client";
 
 import { useState } from "react";
-import { Send, Sparkles, MessageSquare, Check, Users } from "lucide-react";
+import { Send, MessageSquare, Check, Users } from "lucide-react";
 import Link from "next/link";
 
 interface Props {
@@ -51,7 +51,6 @@ export function OutreachView({ leadsCount = 1, sampleLeadName = "Sumit Garg" }: 
                 : "bg-white text-slate-600 hover:bg-slate-50 border border-slate-200/80"
             }`}
           >
-            <Sparkles className="w-3.5 h-3.5" />
             <span>Automations</span>
           </button>
 

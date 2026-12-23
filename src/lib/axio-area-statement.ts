@@ -24,6 +24,26 @@ export interface AxioAdditionalCostRow {
   totalCost: number;
 }
 
+export interface AxioReferralScheme {
+  code: string;
+  referrerFlatNo: string;
+  referrerName?: string;
+  discountType: "FLAT" | "PERCENT";
+  discountValue: number;
+}
+
+export const REFERRAL_CODE_PRESETS: Array<{
+  code: string;
+  label: string;
+  discountType: "FLAT" | "PERCENT";
+  discountValue: number;
+}> = [
+  { code: "UGREF1", label: "1% Off", discountType: "PERCENT", discountValue: 1 },
+  { code: "UGREF2", label: "2% Off", discountType: "PERCENT", discountValue: 2 },
+  { code: "UGREF50K", label: "₹50,000 Off", discountType: "FLAT", discountValue: 50000 },
+  { code: "UGREF1L", label: "₹1,00,000 Off", discountType: "FLAT", discountValue: 100000 },
+];
+
 export interface AxioCostSheetBreakdown {
   unit: AxioUnitSpec;
   floorBandLabel: string;
@@ -34,7 +54,10 @@ export interface AxioCostSheetBreakdown {
   cornerPlcAmount: number;
   totalPlcPercent: number;
   totalPlcAmount: number;
-  agreementValue: number; // BV + PLC
+  grossAgreementValue: number; // BV + PLC (before referral discount)
+  referral: AxioReferralScheme | null;
+  referralDiscountAmount: number;
+  agreementValue: number; // Net Agreement Value (BV + PLC - Referral Discount)
   additionalCosts: AxioAdditionalCostRow[];
   totalAdditionalCost: number;
   grandTotal: number;
@@ -94,10 +117,10 @@ const FIRST_FLOOR_UNITS: FloorTemplateUnit[] = [
   { slot: "19", series: "Xena", category: "STUDIO", description: "Studio Top-Middle — Corner Unit", unitType: "Type-09", carpetSqft: 248.22, buaSqft: 302.14, sbuaSqft: 407.89, balconySqft: 20.99, isCornerPlc: true },
 ];
 
-export const AXIO_FLOORS = Array.from({ length: 17 }, (_, i) => i + 1);
+export const AXIO_FLOORS = Array.from({ length: 19 }, (_, i) => i + 1);
 
 export function getAxioUnitsForFloor(floor: number): AxioUnitSpec[] {
-  const safeFloor = Math.min(17, Math.max(1, Math.round(floor)));
+  const safeFloor = Math.min(19, Math.max(1, Math.round(floor)));
   const floorPrefix = safeFloor < 10 ? `0${safeFloor}` : `${safeFloor}`;
   const templates = safeFloor === 1 ? FIRST_FLOOR_UNITS : TYPICAL_FLOOR_UNITS;
 
@@ -123,7 +146,7 @@ export function getAxioUnitsForFloor(floor: number): AxioUnitSpec[] {
 export function getAxioUnitByNumber(unitNumber: string): AxioUnitSpec | null {
   const clean = String(unitNumber || "").replace(/[^0-9]/g, "").padStart(4, "0");
   const floor = parseInt(clean.slice(0, 2), 10);
-  if (Number.isNaN(floor) || floor < 1 || floor > 17) return null;
+  if (Number.isNaN(floor) || floor < 1 || floor > 19) return null;
   const floorUnits = getAxioUnitsForFloor(floor);
   return floorUnits.find((u) => u.unitNumber === clean) || null;
 }
@@ -143,10 +166,16 @@ export function getFloorBandPricing(floor: number, category: AxioUnitCategory): 
   if (floor <= 15) {
     return { label: "11th – 15th Floor (7.5% Floor PLC)", basicValue: base, floorPlcPercent: 7.5 };
   }
-  return { label: "16th – 17th Floor (10% Floor PLC)", basicValue: base, floorPlcPercent: 10 };
+  if (floor <= 17) {
+    return { label: "16th – 17th Floor (10% Floor PLC)", basicValue: base, floorPlcPercent: 10 };
+  }
+  return { label: "18th – 19th Floor (15% Floor PLC)", basicValue: base, floorPlcPercent: 15 };
 }
 
-export function calculateAxioCostSheet(unit: AxioUnitSpec): AxioCostSheetBreakdown {
+export function calculateAxioCostSheet(
+  unit: AxioUnitSpec,
+  referral?: AxioReferralScheme | null
+): AxioCostSheetBreakdown {
   const band = getFloorBandPricing(unit.floor, unit.category);
   const basicValue = band.basicValue;
   const floorPlcPercent = band.floorPlcPercent;
@@ -155,7 +184,30 @@ export function calculateAxioCostSheet(unit: AxioUnitSpec): AxioCostSheetBreakdo
   const cornerPlcAmount = Math.round((basicValue * cornerPlcPercent) / 100);
   const totalPlcPercent = floorPlcPercent + cornerPlcPercent;
   const totalPlcAmount = floorPlcAmount + cornerPlcAmount;
-  const agreementValue = basicValue + totalPlcAmount;
+  const grossAgreementValue = basicValue + totalPlcAmount;
+
+  let appliedReferral: AxioReferralScheme | null = null;
+  let referralDiscountAmount = 0;
+
+  if (
+    referral &&
+    referral.code.trim() &&
+    referral.referrerFlatNo.trim() &&
+    referral.discountValue > 0
+  ) {
+    const rawDiscount =
+      referral.discountType === "PERCENT"
+        ? Math.round((grossAgreementValue * referral.discountValue) / 100)
+        : Math.round(referral.discountValue);
+    referralDiscountAmount = Math.min(grossAgreementValue, Math.max(0, rawDiscount));
+    appliedReferral = {
+      ...referral,
+      code: referral.code.trim().toUpperCase(),
+      referrerFlatNo: referral.referrerFlatNo.trim().toUpperCase(),
+    };
+  }
+
+  const agreementValue = Math.max(0, grossAgreementValue - referralDiscountAmount);
 
   // Additional Costs matching Area_Statement_Axio.xlsx (Sheet2 rows 20-26)
   const makeGstRow = (label: string, rateNote: string, basicCost: number, gstApplicable = true): AxioAdditionalCostRow => {
@@ -202,6 +254,9 @@ export function calculateAxioCostSheet(unit: AxioUnitSpec): AxioCostSheetBreakdo
     cornerPlcAmount,
     totalPlcPercent,
     totalPlcAmount,
+    grossAgreementValue,
+    referral: appliedReferral,
+    referralDiscountAmount,
     agreementValue,
     additionalCosts,
     totalAdditionalCost,
@@ -214,4 +269,5 @@ export const FLOOR_BAND_REFERENCE = [
   { band: "6th – 10th Floor", plc: "5% PLC", oneBhk: 6300000, studio: 5250000 },
   { band: "11th – 15th Floor", plc: "7.5% PLC", oneBhk: 6450000, studio: 5375000 },
   { band: "16th – 17th Floor", plc: "10% PLC", oneBhk: 6600000, studio: 5500000 },
+  { band: "18th – 19th Floor", plc: "15% PLC", oneBhk: 6900000, studio: 5750000 },
 ] as const;

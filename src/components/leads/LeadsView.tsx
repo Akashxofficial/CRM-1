@@ -13,7 +13,6 @@ import {
   ArrowRight,
   Mail,
   TrendingUp,
-  Sparkles,
   Award,
   Calendar,
   Flame,
@@ -347,7 +346,7 @@ export function LeadsView({ initialLeads, projects, users, units, userRole }: Pr
             </span>
           </div>
           <div className="w-11 h-11 rounded-2xl bg-emerald-50 border border-emerald-100 flex items-center justify-center text-emerald-600">
-            <Sparkles className="w-5 h-5" />
+            <TrendingUp className="w-5 h-5" />
           </div>
         </div>
       </div>

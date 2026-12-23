@@ -1,7 +1,6 @@
 "use client";
 
-import { useState, useTransition, useRef, useEffect, useCallback } from "react";
-import { createPortal } from "react-dom";
+import { useState, useTransition, useRef, useEffect, useCallback, useMemo } from "react";
 import {
   Search,
   Plus,
@@ -11,17 +10,16 @@ import {
   MoreVertical,
   FileText,
   CheckCircle2,
-  Home,
-  IndianRupee,
   XCircle,
   EyeOff,
-  Trash2,
   Clock,
   X,
   Loader2,
   ArrowRight,
   FileCheck,
-  Building2,
+  Layers,
+  Calculator,
+  User,
 } from "lucide-react";
 import {
   holdUnitAction,
@@ -31,7 +29,22 @@ import {
 import Link from "next/link";
 import { BulkImportModal } from "./BulkImportModal";
 import { AddInventoryModal } from "./AddInventoryModal";
+import { AxioCostSheetModal } from "@/components/customers/AxioCostSheetModal";
 import { formatCurrency } from "@/lib/utils";
+import {
+  AXIO_FLOORS,
+  AxioCostSheetBreakdown,
+  calculateAxioCostSheet,
+  getAxioUnitsForFloor,
+} from "@/lib/axio-area-statement";
+import {
+  InventoryUnitSyncRecord,
+  SyncedUnitStatus,
+  normalizeAxioUnitNumber,
+  readInventorySyncMap,
+  subscribeInventorySync,
+  writeInventoryUnitSync,
+} from "@/lib/inventory-sync";
 
 interface Props {
   projects: any[];
@@ -40,85 +53,113 @@ interface Props {
   leads: any[];
 }
 
-/* ─── Color map exactly matching screenshot ─── */
-const CARD_BG: Record<string, string> = {
-  AVAILABLE: "#6366f1",   // indigo/purple
-  HELD:      "#f59e0b",   // amber/orange
-  BOOKED:    "#22c55e",   // green
-  SOLD:      "#10b981",   // emerald
-  BLOCKED:   "#ef4444",   // red
-  CANCELLED: "#ef4444",
+export interface MergedInventoryUnit {
+  id: string;
+  dbId?: string;
+  unitNumber: string;
+  unitName: string;
+  series: "Iolite" | "Avalon" | "Xena";
+  floor: number;
+  category: "1BHK" | "STUDIO";
+  unitType: string;
+  description: string;
+  carpetSqft: number;
+  buaSqft: number;
+  sbuaSqft: number;
+  balconySqft: number;
+  isCornerPlc: boolean;
+  status: SyncedUnitStatus;
+  costSheet: AxioCostSheetBreakdown;
+  customerId?: string;
+  customerName?: string;
+  customerPhone?: string;
+  bookingId?: string;
+  bookingNumber?: string;
+  heldByName?: string;
+  heldUntil?: string;
+  projectName: string;
+}
+
+/* ─── Status Color Map (Pure White Card Inside + Crisp Colored Border) ─── */
+const CARD_STYLES: Record<
+  SyncedUnitStatus,
+  { bg: string; border: string; pillBg: string; pillText: string; label: string }
+> = {
+  AVAILABLE: { bg: "#3B8CFF", border: "#3B8CFF", pillBg: "#F0F6FF", pillText: "#2570E8", label: "Available" },
+  HELD:      { bg: "#f59e0b", border: "#f59e0b", pillBg: "#fffbeb", pillText: "#b45309", label: "Hold" },
+  BOOKED:    { bg: "#1d4ed8", border: "#1d4ed8", pillBg: "#eff6ff", pillText: "#1d4ed8", label: "Booked" },
+  SOLD:      { bg: "#059669", border: "#059669", pillBg: "#ecfdf5", pillText: "#047857", label: "Sold" },
+  BLOCKED:   { bg: "#e11d48", border: "#e11d48", pillBg: "#fff1f2", pillText: "#be123c", label: "Cancelled" },
 };
 
-const SUMMARY_COLORS: Record<string, { text: string; bg: string; border: string }> = {
-  AVAILABLE: { text: "#166534", bg: "#f0fdf4", border: "#bbf7d0" },
-  HELD:      { text: "#92400e", bg: "#fffbeb", border: "#fde68a" },
-  BOOKED:    { text: "#1e40af", bg: "#eff6ff", border: "#bfdbfe" },
-  SOLD:      { text: "#14532d", bg: "#f0fdf4", border: "#86efac" },
-  CANCELLED: { text: "#991b1b", bg: "#fff1f2", border: "#fecdd3" },
-};
+function formatCompactLakhs(val: number): string {
+  if (val >= 10000000) return `₹${(val / 10000000).toFixed(2)}Cr`;
+  if (val >= 100000) return `₹${(val / 100000).toFixed(2)}L`;
+  return formatCurrency(val);
+}
 
-/* ─── Right Drawer ─── */
+/* ─── Right Drawer: Full Live Axio Area Statement & Cost Sheet ─── */
 function UnitDrawer({
   unit,
   onClose,
   userRole,
-  leads,
   onHold,
   onRelease,
   onStatusChange,
+  onOpenCostSheetModal,
   isPending,
 }: {
-  unit: any;
+  unit: MergedInventoryUnit;
   onClose: () => void;
   userRole: string;
-  leads: any[];
-  onHold: (unit: any) => void;
-  onRelease: (id: string) => void;
-  onStatusChange: (id: string, s: string) => void;
+  onHold: (unit: MergedInventoryUnit) => void;
+  onRelease: (unit: MergedInventoryUnit) => void;
+  onStatusChange: (unit: MergedInventoryUnit, s: SyncedUnitStatus) => void;
+  onOpenCostSheetModal: (unit: MergedInventoryUnit) => void;
   isPending: boolean;
 }) {
-  // Close on Escape
   useEffect(() => {
-    const handler = (e: KeyboardEvent) => { if (e.key === "Escape") onClose(); };
+    const handler = (e: KeyboardEvent) => {
+      if (e.key === "Escape") onClose();
+    };
     window.addEventListener("keydown", handler);
     return () => window.removeEventListener("keydown", handler);
   }, [onClose]);
 
-  const bg = CARD_BG[unit.status] || "#6366f1";
+  const style = CARD_STYLES[unit.status] || CARD_STYLES.AVAILABLE;
+  const cs = unit.costSheet;
 
   return (
     <>
-      {/* Backdrop */}
       <div
-        className="fixed inset-0 z-40 bg-black/30 backdrop-blur-[2px]"
+        className="fixed inset-0 z-40 bg-slate-900/40 backdrop-blur-[2px]"
         onClick={onClose}
       />
 
-      {/* Drawer */}
-      <div className="fixed right-0 top-0 h-full w-full sm:w-[380px] max-w-full z-50 flex flex-col bg-white shadow-2xl border-l border-slate-200 animate-slide-in-right pb-safe">
-
-        {/* Header colored strip */}
-        <div className="p-5 text-white" style={{ backgroundColor: bg }}>
-          <div className="flex items-start justify-between">
+      <div className="fixed right-0 top-0 h-[100dvh] w-full sm:w-[420px] max-w-full z-50 flex flex-col bg-white shadow-2xl border-l border-slate-200 animate-slide-in-right pb-safe">
+        {/* Header strip */}
+        <div className="p-5 pt-safe text-white flex-shrink-0" style={{ backgroundColor: style.bg }}>
+          <div className="flex items-start justify-between gap-2">
             <div>
-              <p className="text-xs font-semibold uppercase tracking-widest opacity-80">
-                {unit.project?.name || "Project"}
+              <p className="text-[11px] font-semibold uppercase tracking-wider opacity-85">
+                {unit.projectName} · Floor {unit.floor}
               </p>
-              <h2 className="text-2xl font-extrabold mt-0.5 tracking-tight">
-                {unit.unitNumber}
+              <h2 className="text-2xl font-bold mt-0.5 tracking-tight font-heading">
+                Unit {unit.unitNumber}
               </h2>
-              <p className="text-xs opacity-80 mt-1">
-                {unit.tower?.name} &bull; Floor {unit.floor} &bull; {unit.type}
+              <p className="text-xs opacity-90 mt-0.5">
+                {unit.unitName} · {unit.category} ({unit.unitType})
+                {unit.isCornerPlc ? " · Corner PLC +2.5%" : ""}
               </p>
             </div>
             <div className="flex items-center gap-2">
               <span className="text-[11px] font-bold bg-white/20 px-2.5 py-1 rounded-full">
-                {unit.status}
+                {style.label}
               </span>
               <button
                 onClick={onClose}
-                className="p-1.5 bg-white/20 hover:bg-white/30 rounded-lg transition"
+                className="p-1.5 bg-white/20 hover:bg-white/30 rounded-lg transition cursor-pointer"
+                aria-label="Close drawer"
               >
                 <X className="w-4 h-4" />
               </button>
@@ -128,130 +169,214 @@ function UnitDrawer({
 
         {/* Scrollable body */}
         <div className="flex-1 overflow-y-auto p-5 space-y-4">
-
-          {/* Specs Grid */}
-          <div className="rounded-xl border border-slate-100 bg-slate-50 p-4 grid grid-cols-2 gap-3 text-xs">
-            <div>
-              <p className="text-slate-400 mb-0.5">Super Built-up</p>
-              <p className="font-bold text-slate-900 text-sm">{unit.areaSqft} sq.ft</p>
-            </div>
-            <div>
-              <p className="text-slate-400 mb-0.5">Carpet Area</p>
-              <p className="font-bold text-slate-900 text-sm">
-                {unit.carpetAreaSqft || Math.round(unit.areaSqft * 0.8)} sq.ft
-              </p>
-            </div>
-            <div>
-              <p className="text-slate-400 mb-0.5">Base Rate / sqft</p>
-              <p className="font-bold text-slate-900 text-sm">{formatCurrency(unit.baseRate)}</p>
-            </div>
-            <div>
-              <p className="text-slate-400 mb-0.5">Facing</p>
-              <p className="font-bold text-slate-900 text-sm">{unit.facing || "—"}</p>
-            </div>
-            <div>
-              <p className="text-slate-400 mb-0.5">PLC Charges</p>
-              <p className="font-bold text-slate-900 text-sm">{formatCurrency(unit.plcCharges || 0)}</p>
-            </div>
-            <div>
-              <p className="text-slate-400 mb-0.5">Parking</p>
-              <p className="font-bold text-slate-900 text-sm">{formatCurrency(unit.parkingCharges || 0)}</p>
-            </div>
-          </div>
-
-          {/* Total value */}
-          <div
-            className="rounded-xl p-4 flex items-center justify-between"
-            style={{ backgroundColor: `${bg}15`, border: `1px solid ${bg}30` }}
-          >
-            <div>
-              <p className="text-xs font-bold uppercase tracking-wider" style={{ color: bg }}>
-                Total Agreement Value
-              </p>
-              <p className="text-2xl font-black text-slate-900 mt-0.5">
-                {formatCurrency(unit.totalCost)}
-              </p>
-            </div>
-          </div>
-
-          {/* Hold info */}
-          {unit.status === "HELD" && (
-            <div className="rounded-xl p-3.5 bg-amber-50 border border-amber-200 text-xs text-amber-700">
-              <p className="font-bold flex items-center gap-1.5">
-                <Clock className="w-3.5 h-3.5" /> Currently On Hold
-              </p>
-              <p className="mt-1">
-                Held by: <strong>{unit.heldBy?.name || "Agent"}</strong>
-                {unit.heldUntil && (
-                  <> until <strong>{new Date(unit.heldUntil).toLocaleString()}</strong></>
+          {/* Customer / Assignment Banner (Synced from Customer Module & Deal Module) */}
+          {(unit.customerName || unit.heldByName) && (
+            <div className="rounded-xl p-3.5 bg-[#F0F6FF] border border-blue-200 text-xs space-y-1.5">
+              <div className="flex items-center justify-between gap-2">
+                <span className="font-bold text-[#1E40AF] flex items-center gap-1.5">
+                  <User className="w-3.5 h-3.5" />
+                  {unit.status === "HELD" ? "Held Prospect / Agent" : "Assigned Customer (Synced)"}
+                </span>
+                {unit.bookingNumber && (
+                  <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-white text-[#2570E8] border border-blue-200">
+                    #{unit.bookingNumber}
+                  </span>
+                )}
+              </div>
+              <p className="text-slate-900 font-bold text-sm">
+                {unit.customerName || unit.heldByName}
+                {unit.customerPhone && (
+                  <span className="text-xs font-normal text-slate-500 ml-1.5">
+                    ({unit.customerPhone})
+                  </span>
                 )}
               </p>
+              {unit.heldUntil && unit.status === "HELD" && (
+                <p className="text-[11px] text-amber-700">
+                  Hold expires: <strong>{new Date(unit.heldUntil).toLocaleString()}</strong>
+                </p>
+              )}
+              <div className="flex items-center gap-3 pt-1">
+                <Link
+                  href="/customers"
+                  className="text-[11px] font-bold text-[#2570E8] hover:underline"
+                >
+                  Open Customer Profile →
+                </Link>
+                {unit.bookingId && (
+                  <Link
+                    href={`/bookings/${unit.bookingId}`}
+                    className="text-[11px] font-bold text-slate-700 hover:underline"
+                  >
+                    Open Deal Desk →
+                  </Link>
+                )}
+              </div>
             </div>
           )}
 
-          {/* Booked info */}
-          {unit.status === "BOOKED" && unit.booking && (
-            <div className="rounded-xl p-3.5 bg-green-50 border border-green-200 text-xs text-green-700">
-              <p className="font-bold flex items-center gap-1.5">
-                <FileCheck className="w-3.5 h-3.5" /> Booked Customer
-              </p>
-              <p className="mt-1">
-                Customer: <strong>{unit.booking.lead?.name}</strong>
-                {unit.booking.bookingNumber && <> (#{unit.booking.bookingNumber})</>}
-              </p>
-              <Link
-                href={`/bookings/${unit.booking.id}`}
-                className="mt-2 inline-block font-semibold underline text-green-600 hover:text-green-700"
-              >
-                View Booking & Payment Schedule →
-              </Link>
+          {/* Axio Area Statement (4-box grid) */}
+          <div>
+            <div className="flex items-center justify-between mb-2">
+              <span className="text-[11px] font-bold uppercase tracking-wider text-slate-400">
+                Area Statement
+              </span>
+              <span className="text-[10px] font-semibold px-2 py-0.5 rounded-full bg-slate-100 text-slate-600">
+                {cs.floorBandLabel}
+              </span>
             </div>
-          )}
+            <div className="grid grid-cols-2 gap-2 text-xs tabular-nums">
+              <div className="p-2.5 rounded-xl bg-slate-50 border border-slate-200/70">
+                <span className="text-[10px] text-slate-400 block">Carpet Area</span>
+                <span className="font-bold text-slate-900">{unit.carpetSqft} sq.ft.</span>
+              </div>
+              <div className="p-2.5 rounded-xl bg-slate-50 border border-slate-200/70">
+                <span className="text-[10px] text-slate-400 block">Built-Up (BUA)</span>
+                <span className="font-bold text-slate-900">{unit.buaSqft} sq.ft.</span>
+              </div>
+              <div className="p-2.5 rounded-xl bg-[#F0F6FF] border border-blue-200">
+                <span className="text-[10px] text-[#2570E8] font-semibold block">Super Built-Up (SBUA)</span>
+                <span className="font-bold text-slate-900">{unit.sbuaSqft} sq.ft.</span>
+              </div>
+              <div className="p-2.5 rounded-xl bg-slate-50 border border-slate-200/70">
+                <span className="text-[10px] text-slate-400 block">Balcony Area</span>
+                <span className="font-bold text-slate-900">{unit.balconySqft} sq.ft.</span>
+              </div>
+            </div>
+          </div>
 
-          {/* Actions */}
-          <div className="space-y-2 pt-1">
+          {/* Live Cost Sheet Summary */}
+          <div className="rounded-xl border border-slate-200 overflow-hidden text-xs tabular-nums">
+            <div className="px-3.5 py-2 bg-[#F0F6FF] border-b border-blue-100 font-bold text-[#1E40AF]">
+              Axio Cost Sheet Breakdown
+            </div>
+            <div className="divide-y divide-slate-100">
+              <div className="px-3.5 py-2 flex justify-between">
+                <span className="text-slate-500">Basic Value (BV)</span>
+                <span className="font-semibold text-slate-900">{formatCurrency(cs.basicValue)}</span>
+              </div>
+              <div className="px-3.5 py-2 flex justify-between">
+                <span className="text-slate-500">
+                  Floor PLC ({cs.floorPlcPercent}%) + Corner ({cs.cornerPlcPercent}%)
+                </span>
+                <span className="font-semibold text-slate-900">{formatCurrency(cs.totalPlcAmount)}</span>
+              </div>
+              <div className="px-3.5 py-2 bg-slate-50 flex justify-between font-bold text-slate-900">
+                <span>Agreement Value (BV + PLC)</span>
+                <span className="text-[#2570E8]">{formatCurrency(cs.agreementValue)}</span>
+              </div>
+              <div className="px-3.5 py-2 flex justify-between">
+                <span className="text-slate-500">Additional + GST + 7% Stamp Duty</span>
+                <span className="font-semibold text-slate-900">{formatCurrency(cs.totalAdditionalCost)}</span>
+              </div>
+              <div className="px-3.5 py-2.5 bg-[#2570E8] text-white flex justify-between font-bold text-sm">
+                <span>Grand Total</span>
+                <span>{formatCurrency(cs.grandTotal)}</span>
+              </div>
+            </div>
+          </div>
+
+          {/* Primary Cost Sheet PDF Action */}
+          <button
+            type="button"
+            onClick={() => onOpenCostSheetModal(unit)}
+            className="w-full py-2.5 text-xs font-bold rounded-xl bg-[#3B8CFF] hover:bg-[#2570E8] text-white shadow-sm flex items-center justify-center gap-2 transition cursor-pointer"
+          >
+            <Calculator className="w-4 h-4" />
+            <span>Open Full Cost Sheet &amp; Print / PDF</span>
+          </button>
+
+          {/* Status & Lifecycle Actions */}
+          <div className="space-y-2 pt-1 border-t border-slate-100">
+            <span className="text-[10px] font-bold uppercase tracking-wider text-slate-400 block">
+              Quick Status Actions (Real-Time Sync)
+            </span>
+
             {unit.status === "AVAILABLE" && (
               <button
-                onClick={() => { onClose(); setTimeout(() => onHold(unit), 60); }}
-                className="w-full py-2.5 text-sm font-semibold rounded-xl border-2 text-amber-700 border-amber-300 bg-amber-50 hover:bg-amber-100 transition flex items-center justify-center gap-2"
+                onClick={() => {
+                  onClose();
+                  setTimeout(() => onHold(unit), 60);
+                }}
+                className="w-full py-2 text-xs font-bold rounded-xl border border-amber-300 text-amber-800 bg-amber-50 hover:bg-amber-100 transition flex items-center justify-center gap-2 cursor-pointer"
               >
-                <Clock className="w-4 h-4" /> Hold Unit (48h)
+                <Clock className="w-3.5 h-3.5" /> Hold Unit (48h)
               </button>
             )}
 
             {unit.status === "HELD" && (
               <button
-                onClick={() => { onRelease(unit.id); onClose(); }}
-                disabled={isPending}
-                className="w-full py-2.5 text-sm font-semibold rounded-xl border-2 text-slate-700 border-slate-300 bg-slate-50 hover:bg-slate-100 transition flex items-center justify-center gap-2"
-              >
-                {isPending ? <Loader2 className="w-4 h-4 animate-spin" /> : <CheckCircle2 className="w-4 h-4" />}
-                Release Hold
-              </button>
-            )}
-
-            {(unit.status === "AVAILABLE" || unit.status === "HELD") && (
-              <Link
-                href={`/bookings?unitId=${unit.id}`}
-                className="w-full py-2.5 text-sm font-semibold rounded-xl text-white flex items-center justify-center gap-2 transition"
-                style={{ backgroundColor: bg }}
-              >
-                1-Click Convert to Booking <ArrowRight className="w-4 h-4" />
-              </Link>
-            )}
-
-            {userRole === "ADMIN" && (
-              <button
                 onClick={() => {
-                  onStatusChange(unit.id, unit.status === "BLOCKED" ? "AVAILABLE" : "BLOCKED");
+                  onRelease(unit);
                   onClose();
                 }}
                 disabled={isPending}
-                className="w-full py-2.5 text-sm font-semibold rounded-xl border-2 text-rose-600 border-rose-200 bg-rose-50 hover:bg-rose-100 transition flex items-center justify-center gap-2"
+                className="w-full py-2 text-xs font-bold rounded-xl border border-slate-300 text-slate-700 bg-slate-50 hover:bg-slate-100 transition flex items-center justify-center gap-2 cursor-pointer"
               >
-                <XCircle className="w-4 h-4" />
-                {unit.status === "BLOCKED" ? "Unblock Unit" : "Cancel Unit"}
+                {isPending ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <CheckCircle2 className="w-3.5 h-3.5" />}
+                Release Hold → Available
               </button>
+            )}
+
+            <div className="grid grid-cols-2 gap-2">
+              {unit.status !== "BOOKED" && (
+                <button
+                  onClick={() => {
+                    onStatusChange(unit, "BOOKED");
+                    onClose();
+                  }}
+                  disabled={isPending}
+                  className="py-2 text-xs font-bold rounded-xl bg-[#F0F6FF] hover:bg-blue-100 text-[#1E40AF] border border-blue-200 transition cursor-pointer"
+                >
+                  Mark Booked
+                </button>
+              )}
+              {unit.status !== "SOLD" && (
+                <button
+                  onClick={() => {
+                    onStatusChange(unit, "SOLD");
+                    onClose();
+                  }}
+                  disabled={isPending}
+                  className="py-2 text-xs font-bold rounded-xl bg-emerald-50 hover:bg-emerald-100 text-emerald-700 border border-emerald-200 transition cursor-pointer"
+                >
+                  Mark Sold
+                </button>
+              )}
+              {unit.status !== "AVAILABLE" && (
+                <button
+                  onClick={() => {
+                    onStatusChange(unit, "AVAILABLE");
+                    onClose();
+                  }}
+                  disabled={isPending}
+                  className="py-2 text-xs font-bold rounded-xl bg-slate-50 hover:bg-slate-100 text-slate-700 border border-slate-200 transition cursor-pointer"
+                >
+                  Mark Available
+                </button>
+              )}
+              {userRole === "ADMIN" && unit.status !== "BLOCKED" && (
+                <button
+                  onClick={() => {
+                    onStatusChange(unit, "BLOCKED");
+                    onClose();
+                  }}
+                  disabled={isPending}
+                  className="py-2 text-xs font-bold rounded-xl bg-rose-50 hover:bg-rose-100 text-rose-700 border border-rose-200 transition cursor-pointer"
+                >
+                  Cancel / Block
+                </button>
+              )}
+            </div>
+
+            {(unit.status === "AVAILABLE" || unit.status === "HELD") && (
+              <Link
+                href={`/bookings?unitId=${unit.dbId || unit.unitNumber}`}
+                className="w-full py-2.5 text-xs font-bold rounded-xl bg-slate-900 hover:bg-slate-800 text-white flex items-center justify-center gap-2 transition"
+              >
+                <span>1-Click Convert to Booking</span>
+                <ArrowRight className="w-3.5 h-3.5" />
+              </Link>
             )}
           </div>
         </div>
@@ -265,18 +390,20 @@ function UnitContextMenu({
   unit,
   userRole,
   onViewDetail,
+  onOpenCostSheetModal,
   onHold,
   onRelease,
   onStatusChange,
   open,
   setOpen,
 }: {
-  unit: any;
+  unit: MergedInventoryUnit;
   userRole: string;
-  onViewDetail: (u: any) => void;
-  onHold: (u: any) => void;
-  onRelease: (id: string) => void;
-  onStatusChange: (id: string, s: string) => void;
+  onViewDetail: (u: MergedInventoryUnit) => void;
+  onOpenCostSheetModal: (u: MergedInventoryUnit) => void;
+  onHold: (u: MergedInventoryUnit) => void;
+  onRelease: (u: MergedInventoryUnit) => void;
+  onStatusChange: (u: MergedInventoryUnit, s: SyncedUnitStatus) => void;
   open: boolean;
   setOpen: (v: boolean | ((prev: boolean) => boolean)) => void;
 }) {
@@ -286,18 +413,14 @@ function UnitContextMenu({
   useEffect(() => {
     if (open && ref.current) {
       const rect = ref.current.getBoundingClientRect();
-      // If button is close to left edge of screen (< 220px), align dropdown to left so it doesn't clip off-screen
       setAlignLeft(rect.left < 220);
     }
   }, [open]);
 
-  // Close on outside click or Escape
   useEffect(() => {
     if (!open) return;
     const handleDocClick = (e: MouseEvent) => {
-      if (ref.current && !ref.current.contains(e.target as Node)) {
-        setOpen(false);
-      }
+      if (ref.current && !ref.current.contains(e.target as Node)) setOpen(false);
     };
     const handleKey = (e: KeyboardEvent) => {
       if (e.key === "Escape") setOpen(false);
@@ -317,77 +440,79 @@ function UnitContextMenu({
           e.stopPropagation();
           setOpen((v) => !v);
         }}
-        className="w-5 h-5 flex items-center justify-center rounded hover:bg-white/25 transition flex-shrink-0"
+        className="w-5 h-5 flex items-center justify-center rounded text-slate-400 hover:text-slate-700 hover:bg-slate-100 transition flex-shrink-0 cursor-pointer"
         title="Options"
       >
-        <MoreVertical className="w-3.5 h-3.5 text-white" />
+        <MoreVertical className="w-3.5 h-3.5" />
       </button>
 
       {open && (
         <div
-          className={`absolute top-6 z-[100] bg-white rounded-xl shadow-2xl border border-slate-100/90 overflow-hidden py-1 animate-in fade-in zoom-in-95 duration-100 ${
+          className={`absolute top-6 z-[100] bg-white rounded-xl shadow-2xl border border-slate-200 overflow-hidden py-1 animate-in fade-in zoom-in-95 duration-100 ${
             alignLeft ? "left-0" : "right-0"
           }`}
-          style={{ minWidth: 175 }}
+          style={{ minWidth: 185 }}
           onClick={(e) => e.stopPropagation()}
         >
           <MenuItem
+            icon={<Calculator className="w-3.5 h-3.5 text-[#3B8CFF]" />}
+            label="Full Cost Sheet & PDF"
+            onClick={() => {
+              setOpen(false);
+              onOpenCostSheetModal(unit);
+            }}
+          />
+          <MenuItem
             icon={<FileText className="w-3.5 h-3.5 text-slate-400" />}
-            label="Cost Sheet"
+            label="Unit Details Drawer"
             onClick={() => {
               setOpen(false);
               onViewDetail(unit);
             }}
           />
-
-          <MenuItem
-            icon={<RefreshCw className="w-3.5 h-3.5 text-blue-500" />}
-            label="Mark as Resale"
-            onClick={() => {
-              setOpen(false);
-              onRelease(unit.id);
-            }}
-          />
-
-          <MenuItem
-            icon={<IndianRupee className="w-3.5 h-3.5 text-emerald-500" />}
-            label="Mark as Rent"
-            onClick={() => {
-              setOpen(false);
-              onStatusChange(unit.id, "BOOKED");
-            }}
-          />
-
           <div className="my-1 border-t border-slate-100" />
-
           <MenuItem
-            icon={<XCircle className="w-3.5 h-3.5 text-rose-500" />}
-            label="Cancel Unit"
-            danger
+            icon={<Clock className="w-3.5 h-3.5 text-amber-500" />}
+            label="Hold Unit (48h)"
             onClick={() => {
               setOpen(false);
-              onStatusChange(unit.id, "BLOCKED");
+              onHold(unit);
             }}
           />
-
           <MenuItem
-            icon={<EyeOff className="w-3.5 h-3.5 text-amber-500" />}
-            label="Mark Unavailable"
+            icon={<FileCheck className="w-3.5 h-3.5 text-[#2570E8]" />}
+            label="Mark as Booked"
             onClick={() => {
               setOpen(false);
-              onStatusChange(unit.id, "BLOCKED");
+              onStatusChange(unit, "BOOKED");
             }}
           />
-
+          <MenuItem
+            icon={<CheckCircle2 className="w-3.5 h-3.5 text-emerald-600" />}
+            label="Mark as Sold"
+            onClick={() => {
+              setOpen(false);
+              onStatusChange(unit, "SOLD");
+            }}
+          />
+          <MenuItem
+            icon={<RefreshCw className="w-3.5 h-3.5 text-slate-500" />}
+            label="Release → Available"
+            onClick={() => {
+              setOpen(false);
+              onRelease(unit);
+            }}
+          />
           {userRole === "ADMIN" && (
             <>
               <div className="my-1 border-t border-slate-100" />
               <MenuItem
-                icon={<Trash2 className="w-3.5 h-3.5 text-rose-600" />}
-                label="Delete Unit"
+                icon={<EyeOff className="w-3.5 h-3.5 text-rose-500" />}
+                label="Cancel / Block Unit"
                 danger
                 onClick={() => {
                   setOpen(false);
+                  onStatusChange(unit, "BLOCKED");
                 }}
               />
             </>
@@ -399,12 +524,20 @@ function UnitContextMenu({
 }
 
 function MenuItem({
-  icon, label, danger, onClick,
-}: { icon: React.ReactNode; label: string; danger?: boolean; onClick: () => void }) {
+  icon,
+  label,
+  danger,
+  onClick,
+}: {
+  icon: React.ReactNode;
+  label: string;
+  danger?: boolean;
+  onClick: () => void;
+}) {
   return (
     <button
       onClick={onClick}
-      className={`w-full flex items-center gap-2.5 px-3.5 py-2 text-xs font-medium transition text-left ${
+      className={`w-full flex items-center gap-2.5 px-3.5 py-2 text-xs font-medium transition text-left cursor-pointer ${
         danger ? "text-rose-600 hover:bg-rose-50" : "text-slate-700 hover:bg-slate-50"
       }`}
     >
@@ -413,49 +546,52 @@ function MenuItem({
   );
 }
 
-/* ─── Individual Unit Card ─── */
+/* ─── Individual Unit Card (Synced with Axio Area Statement & Customer Module) ─── */
 function UnitCard({
   unit,
   userRole,
   onViewDetail,
+  onOpenCostSheetModal,
   onHold,
   onRelease,
   onStatusChange,
 }: {
-  unit: any;
+  unit: MergedInventoryUnit;
   userRole: string;
-  onViewDetail: (u: any) => void;
-  onHold: (u: any) => void;
-  onRelease: (id: string) => void;
-  onStatusChange: (id: string, s: string) => void;
+  onViewDetail: (u: MergedInventoryUnit) => void;
+  onOpenCostSheetModal: (u: MergedInventoryUnit) => void;
+  onHold: (u: MergedInventoryUnit) => void;
+  onRelease: (u: MergedInventoryUnit) => void;
+  onStatusChange: (u: MergedInventoryUnit, s: SyncedUnitStatus) => void;
 }) {
   const [menuOpen, setMenuOpen] = useState(false);
-  const bg = CARD_BG[unit.status] || "#6366f1";
-  const customerName =
-    unit.status === "BOOKED" && unit.booking?.lead?.name
-      ? unit.booking.lead.name
-      : unit.status === "HELD" && unit.heldBy?.name
-      ? unit.heldBy.name
-      : null;
+  const style = CARD_STYLES[unit.status] || CARD_STYLES.AVAILABLE;
+  const assignee = unit.customerName || (unit.status === "HELD" ? unit.heldByName : undefined);
 
   return (
     <div
-      className={`relative rounded-xl cursor-pointer select-none transition-all duration-150 overflow-visible ${
-        menuOpen ? "z-[100] shadow-2xl" : "z-0 hover:z-20 hover:scale-[1.03] hover:shadow-lg active:scale-[0.98]"
+      className={`relative rounded-xl bg-white border cursor-pointer select-none transition-all duration-150 overflow-visible flex flex-col justify-between p-2.5 text-slate-900 shadow-2xs ${
+        menuOpen
+          ? "z-[100] shadow-2xl"
+          : "z-0 hover:z-20 hover:-translate-y-0.5 hover:shadow-md active:scale-[0.98]"
       }`}
-      style={{ backgroundColor: bg, minHeight: 90 }}
+      style={{ borderColor: style.border, minHeight: 104 }}
       onClick={() => onViewDetail(unit)}
     >
-      {/* Top row */}
-      <div className="flex items-start justify-between px-2.5 pt-2">
-        <span className="text-[11px] font-bold text-white leading-tight truncate max-w-[70%]">
-          {unit.unitNumber}
-        </span>
+      {/* Top row: Unit No + Context Menu */}
+      <div className="flex items-start justify-between gap-1">
+        <div className="min-w-0">
+          <span className="text-xs font-bold text-slate-900 leading-tight block truncate">
+            {unit.unitNumber}
+          </span>
+          <span className="text-[10px] text-slate-500 block truncate">{unit.series}</span>
+        </div>
         <div onClick={(e) => e.stopPropagation()}>
           <UnitContextMenu
             unit={unit}
             userRole={userRole}
             onViewDetail={onViewDetail}
+            onOpenCostSheetModal={onOpenCostSheetModal}
             onHold={onHold}
             onRelease={onRelease}
             onStatusChange={onStatusChange}
@@ -465,81 +601,81 @@ function UnitCard({
         </div>
       </div>
 
-      {/* Type badge */}
-      <div className="px-2.5 mt-1.5">
-        <span className="inline-block bg-white/25 text-white text-[10px] font-semibold px-1.5 py-0.5 rounded-md leading-tight">
-          {unit.type}
+      {/* Badges: Category + Corner PLC + Non-Available Status Pill */}
+      <div className="flex items-center gap-1 flex-wrap mt-1.5">
+        <span className="text-[9px] font-bold px-1.5 py-0.5 rounded-md leading-tight bg-[#F0F6FF] text-[#2570E8] border border-blue-200/80">
+          {unit.category}
         </span>
+        {unit.isCornerPlc && (
+          <span className="text-[9px] font-bold px-1.5 py-0.5 rounded-md bg-amber-50 text-amber-700 border border-amber-200 leading-tight">
+            PLC
+          </span>
+        )}
+        {unit.status !== "AVAILABLE" && (
+          <span
+            className="text-[9px] font-bold px-1.5 py-0.5 rounded-md leading-tight"
+            style={{ backgroundColor: style.pillBg, color: style.pillText }}
+          >
+            {style.label}
+          </span>
+        )}
       </div>
 
-      {/* Customer name */}
-      {customerName && (
-        <div className="px-2.5 mt-1">
-          <span className="text-[10px] text-white/80 font-medium truncate block">
-            {customerName}
-          </span>
+      {/* Synced Customer Name (if booked/sold/held) */}
+      {assignee && (
+        <div className="mt-1 text-[10px] font-semibold text-slate-700 truncate" title={assignee}>
+          {assignee}
         </div>
       )}
 
-      {/* Bottom — price dashes */}
-      <div className="px-2.5 pb-2.5 mt-2 flex items-center justify-between">
-        <span className="text-[10px] text-white/60">—</span>
-        <span className="text-[10px] text-white/60">—</span>
+      {/* Bottom: Real SBUA & Synced Agreement Price */}
+      <div className="mt-2 pt-1.5 border-t border-slate-100 flex items-center justify-between gap-1 text-[10px] tabular-nums">
+        <span className="text-slate-500 truncate">{Math.round(unit.sbuaSqft)} ft²</span>
+        <span className="font-bold text-[#2570E8] whitespace-nowrap">
+          {formatCompactLakhs(unit.costSheet.agreementValue)}
+        </span>
       </div>
     </div>
   );
 }
 
-/* ─── Status Summary Card ─── */
-function SummaryCard({
-  label, count, status, active, onClick,
-}: { label: string; count: number; status: string; active: boolean; onClick: () => void }) {
-  const c = SUMMARY_COLORS[status] || SUMMARY_COLORS.AVAILABLE;
-  return (
-    <button
-      onClick={onClick}
-      className="flex-1 min-w-[100px] rounded-xl p-4 text-left transition-all border-2"
-      style={{
-        backgroundColor: c.bg,
-        borderColor: active ? c.text : c.border,
-        boxShadow: active ? `0 0 0 3px ${c.border}` : "none",
-      }}
-    >
-      <div className="text-3xl font-extrabold leading-none" style={{ color: c.text }}>
-        {count}
-      </div>
-      <div className="text-xs font-medium mt-1" style={{ color: c.text, opacity: 0.7 }}>
-        {label}
-      </div>
-    </button>
-  );
-}
-
 /* ─── Hold Modal ─── */
 function HoldModal({
-  unit, leads, onClose, onSubmit, isPending,
+  unit,
+  leads,
+  onClose,
+  onSubmit,
+  isPending,
 }: {
-  unit: any; leads: any[]; onClose: () => void;
-  onSubmit: (leadId: string, hours: number) => void; isPending: boolean;
+  unit: MergedInventoryUnit;
+  leads: any[];
+  onClose: () => void;
+  onSubmit: (leadId: string, leadName: string, leadPhone: string, hours: number) => void;
+  isPending: boolean;
 }) {
   const [selectedLeadId, setSelectedLeadId] = useState("");
   const [holdHours, setHoldHours] = useState(48);
+
+  const selectedLead = leads.find((l) => l.id === selectedLeadId);
 
   return (
     <div className="fixed inset-0 z-[60] flex items-center justify-center p-4 bg-slate-900/60 backdrop-blur-sm">
       <div className="w-full max-w-md bg-white rounded-2xl shadow-2xl border border-slate-200 p-6 space-y-4">
         <div className="flex items-center justify-between">
-          <h2 className="text-lg font-bold text-slate-900">Hold Unit {unit.unitNumber}</h2>
-          <button onClick={onClose} className="p-1.5 rounded-lg text-slate-400 hover:bg-slate-100">
+          <h2 className="text-base font-bold text-slate-900 font-heading">
+            Hold Unit {unit.unitNumber} ({unit.unitName})
+          </h2>
+          <button onClick={onClose} className="p-1.5 rounded-lg text-slate-400 hover:bg-slate-100 cursor-pointer">
             <X className="w-4 h-4" />
           </button>
         </div>
-        <p className="text-xs text-slate-400">
-          Lock this unit from other agents while finalizing price negotiations.
+        <p className="text-xs text-slate-500">
+          Agreement Value: <strong>{formatCurrency(unit.costSheet.agreementValue)}</strong> · Grand Total:{" "}
+          <strong>{formatCurrency(unit.costSheet.grandTotal)}</strong>
         </p>
         <div>
           <label className="block text-xs font-semibold uppercase text-slate-400 mb-1">
-            Link Prospect Lead (Optional)
+            Link Prospect Customer / Lead
           </label>
           <select
             value={selectedLeadId}
@@ -548,7 +684,9 @@ function HoldModal({
           >
             <option value="">Select an active lead...</option>
             {leads.map((l) => (
-              <option key={l.id} value={l.id}>{l.name} ({l.phone})</option>
+              <option key={l.id} value={l.id}>
+                {l.name} ({l.phone})
+              </option>
             ))}
           </select>
         </div>
@@ -567,13 +705,20 @@ function HoldModal({
           </select>
         </div>
         <div className="flex justify-end gap-2 pt-2">
-          <button onClick={onClose} className="px-3 py-2 text-xs text-slate-500 hover:text-slate-800 font-semibold">
+          <button onClick={onClose} className="px-3 py-2 text-xs text-slate-500 hover:text-slate-800 font-semibold cursor-pointer">
             Cancel
           </button>
           <button
-            onClick={() => onSubmit(selectedLeadId, holdHours)}
+            onClick={() =>
+              onSubmit(
+                selectedLeadId,
+                selectedLead?.name || "Sales Agent Hold",
+                selectedLead?.phone || "",
+                holdHours
+              )
+            }
             disabled={isPending}
-            className="px-4 py-2 text-xs font-bold bg-amber-400 hover:bg-amber-500 text-white rounded-xl shadow flex items-center gap-1.5 transition"
+            className="px-4 py-2 text-xs font-bold bg-amber-500 hover:bg-amber-600 text-white rounded-xl shadow flex items-center gap-1.5 transition cursor-pointer"
           >
             {isPending && <Loader2 className="w-3.5 h-3.5 animate-spin" />}
             Confirm Hold
@@ -585,147 +730,246 @@ function HoldModal({
 }
 
 /* ═══════════════════════════════════════════
-   MAIN COMPONENT
+   MAIN INVENTORY COMMAND CENTER
 ═══════════════════════════════════════════ */
 export function InventoryGrid({ projects, initialUnits, userRole, leads }: Props) {
-  // Default to "ALL" — avoids hiding real DB units when project IDs don't match demo fallback
-  const [selectedProjectId, setSelectedProjectId] = useState<string>("ALL");
+  const [selectedFloor, setSelectedFloor] = useState<number | "ALL">(1);
   const [selectedStatus, setSelectedStatus] = useState<string>("ALL");
-  const [selectedType, setSelectedType] = useState<string>("ALL");
+  const [selectedCategory, setSelectedCategory] = useState<"ALL" | "1BHK" | "STUDIO" | "CORNER_PLC">("ALL");
   const [searchQuery, setSearchQuery] = useState<string>("");
   const [sortBy, setSortBy] = useState<string>("unitNumber");
-  const [minPrice, setMinPrice] = useState<string>("");
-  const [maxPrice, setMaxPrice] = useState<string>("");
 
-  const [drawerUnit, setDrawerUnit] = useState<any | null>(null);
-  const [holdUnit, setHoldUnit] = useState<any | null>(null);
+  const [syncMap, setSyncMap] = useState<Record<string, InventoryUnitSyncRecord>>({});
+  const [drawerUnitNumber, setDrawerUnitNumber] = useState<string | null>(null);
+  const [costSheetUnit, setCostSheetUnit] = useState<MergedInventoryUnit | null>(null);
+  const [holdUnit, setHoldUnit] = useState<MergedInventoryUnit | null>(null);
   const [isImportModalOpen, setIsImportModalOpen] = useState(false);
   const [isAddModalOpen, setIsAddModalOpen] = useState(false);
+  const [toastMsg, setToastMsg] = useState("");
   const [isPending, startTransition] = useTransition();
 
-  // Build real project list from actual units (handles demo vs real DB IDs)
-  const projectsFromUnits = Array.from(
-    new Map(
-      initialUnits
-        .filter((u) => u.project)
-        .map((u) => [u.projectId, { id: u.projectId, name: u.project?.name || "Project" }])
-    ).values()
-  );
-
-  // Merge with passed projects list, prefer real project metadata
-  const allProjects = projectsFromUnits.length > 0
-    ? projectsFromUnits
-    : projects;
-
-  const currentProject =
-    selectedProjectId === "ALL"
-      ? null
-      : allProjects.find((p) => p.id === selectedProjectId) || null;
-
-  // Filtered + sorted units
-  const filteredUnits = initialUnits
-    .filter((u) => {
-      if (selectedProjectId !== "ALL" && u.projectId !== selectedProjectId) return false;
-      if (selectedStatus !== "ALL" && u.status !== selectedStatus) return false;
-      if (selectedType !== "ALL" && u.type !== selectedType) return false;
-      if (searchQuery.trim() && !u.unitNumber.toLowerCase().includes(searchQuery.toLowerCase())) return false;
-      if (minPrice && u.totalCost < parseFloat(minPrice)) return false;
-      if (maxPrice && u.totalCost > parseFloat(maxPrice)) return false;
-      return true;
-    })
-    .sort((a, b) => {
-      if (sortBy === "price_asc") return a.totalCost - b.totalCost;
-      if (sortBy === "price_desc") return b.totalCost - a.totalCost;
-      if (sortBy === "area") return b.areaSqft - a.areaSqft;
-      return a.unitNumber.localeCompare(b.unitNumber, undefined, { numeric: true });
-    });
-
-  // Stats (from all units, not filtered)
-  const stats = {
-    AVAILABLE: initialUnits.filter((u) => u.status === "AVAILABLE").length,
-    HELD:      initialUnits.filter((u) => u.status === "HELD").length,
-    BOOKED:    initialUnits.filter((u) => u.status === "BOOKED").length,
-    SOLD:      initialUnits.filter((u) => u.status === "SOLD").length,
-    CANCELLED: initialUnits.filter((u) => u.status === "BLOCKED" || u.status === "CANCELLED").length,
+  const showToast = (msg: string) => {
+    setToastMsg(msg);
+    setTimeout(() => setToastMsg(""), 3200);
   };
 
-  const handleRelease = useCallback((unitId: string) => {
-    startTransition(async () => {
-      await releaseUnitAction(unitId);
-      window.location.reload();
-    });
+  // Subscribe to real-time updates from Customer Module (Unit & Cost Sheet) + Deal Module
+  useEffect(() => {
+    const refresh = () => setSyncMap(readInventorySyncMap());
+    refresh();
+    return subscribeInventorySync(refresh);
   }, []);
 
-  const handleStatusChange = useCallback((unitId: string, newStatus: string) => {
-    startTransition(async () => {
-      await updateUnitStatusAction(unitId, newStatus);
-      window.location.reload();
+  // Build complete 17-Floor UrbanGaon AXIO inventory (371 units) merged with DB records & live sync
+  const allUnits: MergedInventoryUnit[] = useMemo(() => {
+    const dbUnitByNo = new Map<string, any>();
+    (initialUnits || []).forEach((u) => {
+      const normalized = normalizeAxioUnitNumber(u.unitNumber);
+      if (normalized) dbUnitByNo.set(normalized, u);
     });
+
+    const projectName = projects?.[0]?.name || "UrbanGaon AXIO";
+    const merged: MergedInventoryUnit[] = [];
+
+    for (const floor of AXIO_FLOORS) {
+      const floorSpecs = getAxioUnitsForFloor(floor);
+      for (const spec of floorSpecs) {
+        const dbMatch = dbUnitByNo.get(spec.unitNumber);
+        const liveSync = syncMap[spec.unitNumber];
+        const costSheet = calculateAxioCostSheet(spec);
+
+        let status: SyncedUnitStatus = "AVAILABLE";
+        if (liveSync?.status) {
+          status = liveSync.status;
+        } else if (dbMatch?.status) {
+          const raw = String(dbMatch.status).toUpperCase();
+          if (raw === "BOOKED" || raw === "SOLD" || raw === "HELD" || raw === "BLOCKED") {
+            status = raw;
+          }
+        }
+
+        merged.push({
+          id: dbMatch?.id || `axio-${spec.unitNumber}`,
+          dbId: dbMatch?.id,
+          unitNumber: spec.unitNumber,
+          unitName: spec.unitName,
+          series: spec.series,
+          floor: spec.floor,
+          category: spec.category,
+          unitType: spec.unitType,
+          description: spec.description,
+          carpetSqft: spec.carpetSqft,
+          buaSqft: spec.buaSqft,
+          sbuaSqft: spec.sbuaSqft,
+          balconySqft: spec.balconySqft,
+          isCornerPlc: spec.isCornerPlc,
+          status,
+          costSheet,
+          customerId: liveSync?.customerId || dbMatch?.booking?.leadId,
+          customerName: liveSync?.customerName || dbMatch?.booking?.lead?.name,
+          customerPhone: liveSync?.customerPhone || dbMatch?.booking?.lead?.phone,
+          bookingId: liveSync?.bookingId || dbMatch?.booking?.id,
+          bookingNumber: liveSync?.bookingNumber || dbMatch?.booking?.bookingNumber,
+          heldByName: liveSync?.heldByName || dbMatch?.heldBy?.name,
+          heldUntil: liveSync?.heldUntil || dbMatch?.heldUntil,
+          projectName,
+        });
+      }
+    }
+
+    return merged;
+  }, [initialUnits, projects, syncMap]);
+
+  const drawerUnit = useMemo(
+    () => (drawerUnitNumber ? allUnits.find((u) => u.unitNumber === drawerUnitNumber) || null : null),
+    [allUnits, drawerUnitNumber]
+  );
+
+  // Filtered + sorted units
+  const filteredUnits = useMemo(() => {
+    return allUnits
+      .filter((u) => {
+        if (selectedFloor !== "ALL" && u.floor !== selectedFloor) return false;
+        if (selectedStatus !== "ALL" && u.status !== selectedStatus) return false;
+        if (selectedCategory === "1BHK" && u.category !== "1BHK") return false;
+        if (selectedCategory === "STUDIO" && u.category !== "STUDIO") return false;
+        if (selectedCategory === "CORNER_PLC" && !u.isCornerPlc) return false;
+        if (searchQuery.trim()) {
+          const q = searchQuery.toLowerCase();
+          const hit =
+            u.unitNumber.toLowerCase().includes(q) ||
+            u.unitName.toLowerCase().includes(q) ||
+            u.unitType.toLowerCase().includes(q) ||
+            (u.customerName || "").toLowerCase().includes(q);
+          if (!hit) return false;
+        }
+        return true;
+      })
+      .sort((a, b) => {
+        if (sortBy === "price_asc") return a.costSheet.agreementValue - b.costSheet.agreementValue;
+        if (sortBy === "price_desc") return b.costSheet.agreementValue - a.costSheet.agreementValue;
+        if (sortBy === "area") return b.sbuaSqft - a.sbuaSqft;
+        return a.unitNumber.localeCompare(b.unitNumber, undefined, { numeric: true });
+      });
+  }, [allUnits, selectedFloor, selectedStatus, selectedCategory, searchQuery, sortBy]);
+
+  // Live Tower-wide KPI stats
+  const stats = useMemo(
+    () => ({
+      AVAILABLE: allUnits.filter((u) => u.status === "AVAILABLE").length,
+      HELD: allUnits.filter((u) => u.status === "HELD").length,
+      BOOKED: allUnits.filter((u) => u.status === "BOOKED").length,
+      SOLD: allUnits.filter((u) => u.status === "SOLD").length,
+      CANCELLED: allUnits.filter((u) => u.status === "BLOCKED").length,
+    }),
+    [allUnits]
+  );
+
+  const handleRelease = useCallback((unit: MergedInventoryUnit) => {
+    writeInventoryUnitSync({
+      unitNumber: unit.unitNumber,
+      status: "AVAILABLE",
+    });
+    showToast(`Unit ${unit.unitNumber} released → AVAILABLE`);
+    if (unit.dbId) {
+      startTransition(async () => {
+        await releaseUnitAction(unit.dbId!);
+      });
+    }
   }, []);
 
-  const handleHoldSubmit = useCallback((leadId: string, hours: number) => {
-    if (!holdUnit) return;
-    startTransition(async () => {
-      await holdUnitAction(holdUnit.id, leadId || undefined, hours);
+  const handleStatusChange = useCallback((unit: MergedInventoryUnit, newStatus: SyncedUnitStatus) => {
+    writeInventoryUnitSync({
+      unitNumber: unit.unitNumber,
+      status: newStatus,
+      customerId: newStatus === "AVAILABLE" ? undefined : unit.customerId,
+      customerName: newStatus === "AVAILABLE" ? undefined : unit.customerName,
+      customerPhone: newStatus === "AVAILABLE" ? undefined : unit.customerPhone,
+      bookingId: newStatus === "AVAILABLE" ? undefined : unit.bookingId,
+      bookingNumber: newStatus === "AVAILABLE" ? undefined : unit.bookingNumber,
+      agreementValue: unit.costSheet.agreementValue,
+      grandTotal: unit.costSheet.grandTotal,
+    });
+    showToast(`Unit ${unit.unitNumber} updated → ${CARD_STYLES[newStatus].label}`);
+    if (unit.dbId) {
+      startTransition(async () => {
+        await updateUnitStatusAction(unit.dbId!, newStatus);
+      });
+    }
+  }, []);
+
+  const handleHoldSubmit = useCallback(
+    (leadId: string, leadName: string, leadPhone: string, hours: number) => {
+      if (!holdUnit) return;
+      const heldUntil = new Date(Date.now() + hours * 3600 * 1000).toISOString();
+      writeInventoryUnitSync({
+        unitNumber: holdUnit.unitNumber,
+        status: "HELD",
+        customerId: leadId || undefined,
+        customerName: leadName,
+        customerPhone: leadPhone || undefined,
+        heldByName: leadName,
+        heldUntil,
+        agreementValue: holdUnit.costSheet.agreementValue,
+        grandTotal: holdUnit.costSheet.grandTotal,
+      });
+      showToast(`Unit ${holdUnit.unitNumber} placed on ${hours}h Hold for ${leadName}`);
+      const dbId = holdUnit.dbId;
       setHoldUnit(null);
-      window.location.reload();
-    });
-  }, [holdUnit]);
+      if (dbId) {
+        startTransition(async () => {
+          await holdUnitAction(dbId, leadId || undefined, hours);
+        });
+      }
+    },
+    [holdUnit]
+  );
 
   return (
-    <div className="min-h-screen bg-[#F1F5F9] p-3.5 sm:p-5 lg:p-6 space-y-5">
+    <div className="min-h-screen bg-[#F8FAFC] p-3.5 sm:p-5 lg:p-6 space-y-5">
+      {toastMsg && (
+        <div className="fixed top-5 right-5 z-[120] px-4 py-2.5 rounded-xl bg-slate-900 text-white text-xs font-semibold shadow-lg flex items-center gap-2 animate-in slide-in-from-top-2">
+          <CheckCircle2 className="w-4 h-4 text-[#3B8CFF] flex-shrink-0" />
+          <span>{toastMsg}</span>
+        </div>
+      )}
 
-      {/* ── Header (matches screenshot) ── */}
-      <div className="flex items-start justify-between gap-4">
+      {/* ── Header ── */}
+      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
         <div>
-          <h1 className="text-2xl font-bold text-slate-900 leading-tight tracking-tight">
-            Inventory
+          <h1 className="text-2xl font-bold text-slate-900 leading-tight tracking-tight font-heading">
+            UrbanGaon AXIO — Live Inventory
           </h1>
-          <p className="text-sm text-slate-400 mt-0.5">
-            {initialUnits.length} units &bull; {currentProject?.name || allProjects[0]?.name || "All Projects"}
+          <p className="text-xs sm:text-sm text-slate-500 mt-0.5">
+            {allUnits.length} units across {AXIO_FLOORS.length} floors · Synced in real time with Customer Cost Sheet &amp; Deal stages
           </p>
         </div>
 
-        <div className="flex items-center gap-2 flex-wrap justify-end">
-          {/* Project selector */}
-          <div className="relative">
-            <select
-              value={selectedProjectId}
-              onChange={(e) => setSelectedProjectId(e.target.value)}
-              className="appearance-none pl-3.5 pr-8 py-2 text-sm font-medium bg-white border border-slate-200 rounded-xl text-slate-700 shadow-sm focus:outline-none cursor-pointer"
-            >
-              <option value="ALL">All Projects</option>
-              {allProjects.map((p) => (
-                <option key={p.id} value={p.id}>{p.name}</option>
-              ))}
-            </select>
-            <ChevronDown className="w-3.5 h-3.5 text-slate-400 absolute right-2.5 top-2.5 pointer-events-none" />
-          </div>
-
-          {/* Upload icon */}
+        <div className="flex items-center gap-2 flex-wrap">
           {userRole === "ADMIN" && (
             <button
               onClick={() => setIsImportModalOpen(true)}
-              className="p-2 bg-white border border-slate-200 rounded-xl text-slate-500 hover:bg-slate-50 transition shadow-sm"
+              className="p-2 bg-white border border-slate-200 rounded-xl text-slate-500 hover:bg-slate-50 transition shadow-2xs cursor-pointer"
               title="Bulk Import CSV"
             >
               <Upload className="w-4 h-4" />
             </button>
           )}
 
-          {/* Refresh icon */}
           <button
-            onClick={() => window.location.reload()}
-            className="p-2 bg-white border border-slate-200 rounded-xl text-slate-500 hover:bg-slate-50 transition shadow-sm"
-            title="Refresh"
+            onClick={() => {
+              setSyncMap(readInventorySyncMap());
+              showToast("Inventory synced with Customer & Deal records");
+            }}
+            className="p-2 bg-white border border-slate-200 rounded-xl text-slate-500 hover:bg-slate-50 transition shadow-2xs cursor-pointer"
+            title="Sync Now"
           >
             <RefreshCw className="w-4 h-4" />
           </button>
 
-          {/* Add Inventory button */}
           <button
             onClick={() => setIsAddModalOpen(true)}
-            className="flex items-center gap-1.5 px-4 py-2 bg-indigo-600 hover:bg-indigo-700 text-white text-sm font-semibold rounded-xl shadow transition"
+            className="flex items-center gap-1.5 px-4 py-2 bg-[#3B8CFF] hover:bg-[#2570E8] text-white text-xs sm:text-sm font-bold rounded-xl shadow-sm transition cursor-pointer"
           >
             <Plus className="w-4 h-4" />
             Add Inventory
@@ -733,132 +977,153 @@ export function InventoryGrid({ projects, initialUnits, userRole, leads }: Props
         </div>
       </div>
 
-      {/* ── Status Summary Cards ── */}
-      <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-5 gap-2.5 sm:gap-4">
+      {/* ── Status Summary Cards (Live Tower-Wide Counts) ── */}
+      <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-5 gap-2.5 sm:gap-3.5 tabular-nums">
         {[
-          { label: "Available", count: stats.AVAILABLE, status: "AVAILABLE", numColor: "#16a34a", bg: "#f0fdf4", border: "#dcfce7" },
-          { label: "Hold",      count: stats.HELD,      status: "HELD",      numColor: "#d97706", bg: "#fffbeb", border: "#fef3c7" },
-          { label: "Booked",    count: stats.BOOKED,    status: "BOOKED",    numColor: "#2563eb", bg: "#eff6ff", border: "#dbeafe" },
-          { label: "Sold",      count: stats.SOLD,      status: "SOLD",      numColor: "#16a34a", bg: "#f0fdf4", border: "#bbf7d0" },
-          { label: "Cancelled", count: stats.CANCELLED, status: "BLOCKED",   numColor: "#dc2626", bg: "#fff1f2", border: "#fecdd3" },
+          { label: "Available", count: stats.AVAILABLE, status: "AVAILABLE", numColor: "#2570E8", bg: "#F0F6FF", border: "#BFDBFE" },
+          { label: "Hold",      count: stats.HELD,      status: "HELD",      numColor: "#d97706", bg: "#fffbeb", border: "#fde68a" },
+          { label: "Booked",    count: stats.BOOKED,    status: "BOOKED",    numColor: "#1e40af", bg: "#eff6ff", border: "#93c5fd" },
+          { label: "Sold",      count: stats.SOLD,      status: "SOLD",      numColor: "#059669", bg: "#ecfdf5", border: "#a7f3d0" },
+          { label: "Cancelled", count: stats.CANCELLED, status: "BLOCKED",   numColor: "#e11d48", bg: "#fff1f2", border: "#fecdd3" },
         ].map(({ label, count, status, numColor, bg, border }) => (
           <button
             key={status}
             onClick={() => setSelectedStatus(selectedStatus === status ? "ALL" : status)}
-            className="rounded-xl p-3 sm:p-4 text-left transition-all border"
+            className="rounded-2xl p-3.5 sm:p-4 text-left transition-all border cursor-pointer"
             style={{
               backgroundColor: bg,
               borderColor: selectedStatus === status ? numColor : border,
               boxShadow: selectedStatus === status ? `0 0 0 2px ${border}` : "none",
             }}
           >
-            {/* Number */}
-            <span
-              className="text-3xl sm:text-4xl font-extrabold leading-none block tracking-tight"
-              style={{
-                color: numColor,
-                fontFamily: "-apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, 'Helvetica Neue', Arial, sans-serif",
-              }}
-            >
+            <span className="text-2xl sm:text-3xl font-bold leading-none block tracking-tight font-heading" style={{ color: numColor }}>
               {count}
             </span>
-            {/* Label */}
-            <span
-              style={{
-                display: "block",
-                fontSize: "0.78rem",
-                fontWeight: 400,
-                color: "#94a3b8",
-                marginTop: "0.5rem",
-                letterSpacing: "0.01em",
-                fontFamily: "-apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, 'Helvetica Neue', Arial, sans-serif",
-              }}
-            >
-              {label}
-            </span>
+            <span className="block text-xs font-semibold text-slate-500 mt-1.5">{label}</span>
           </button>
         ))}
       </div>
 
+      {/* ── Floor Selector Bar (Floors 1 – 19, synced with Area Statement) ── */}
+      <div className="bg-white rounded-2xl border border-slate-200/90 shadow-2xs p-3.5 sm:p-4 space-y-2.5">
+        <div className="flex items-center justify-between gap-2 flex-wrap">
+          <span className="text-xs font-bold text-slate-800 flex items-center gap-1.5">
+            <Layers className="w-3.5 h-3.5 text-[#3B8CFF]" />
+            <span>Select Floor (1 – {AXIO_FLOORS.length})</span>
+          </span>
+          <span className="text-[11px] font-semibold text-slate-400">
+            Showing {filteredUnits.length} unit{filteredUnits.length === 1 ? "" : "s"}
+            {selectedFloor === "ALL" ? ` across all ${AXIO_FLOORS.length} floors` : ` on Floor ${selectedFloor}`}
+          </span>
+        </div>
+        <div className="flex flex-wrap gap-1.5">
+          <button
+            type="button"
+            onClick={() => setSelectedFloor("ALL")}
+            className={`px-3 h-8 rounded-lg text-xs font-bold border transition cursor-pointer ${
+              selectedFloor === "ALL"
+                ? "bg-[#3B8CFF] text-white border-[#3B8CFF] shadow-xs"
+                : "bg-slate-50 text-slate-600 border-slate-200 hover:bg-[#F0F6FF] hover:text-[#2570E8]"
+            }`}
+          >
+            All ({allUnits.length})
+          </button>
+          {AXIO_FLOORS.map((f) => (
+            <button
+              key={f}
+              type="button"
+              onClick={() => setSelectedFloor(f)}
+              className={`min-w-[34px] h-8 rounded-lg text-xs font-bold border transition cursor-pointer ${
+                selectedFloor === f
+                  ? "bg-[#3B8CFF] text-white border-[#3B8CFF] shadow-xs"
+                  : "bg-white text-slate-600 border-slate-200 hover:bg-[#F0F6FF] hover:text-[#2570E8]"
+              }`}
+            >
+              {f}
+            </button>
+          ))}
+        </div>
+      </div>
 
-
-      {/* ── Filter Bar ── */}
-      <div className="bg-white rounded-2xl border border-slate-200 shadow-sm px-4 py-3 flex flex-wrap items-center gap-2">
-        {/* Search */}
-        <div className="relative flex-1 min-w-[180px]">
+      {/* ── Search & Filter Bar ── */}
+      <div className="bg-white rounded-2xl border border-slate-200/90 shadow-2xs px-4 py-3 flex flex-wrap items-center gap-2">
+        <div className="relative flex-1 min-w-[200px]">
           <Search className="w-3.5 h-3.5 text-slate-400 absolute left-3 top-2.5" />
           <input
             type="text"
-            placeholder="Search unit no..."
+            placeholder="Search unit no, series (iolite/avalon/xena) or customer..."
             value={searchQuery}
             onChange={(e) => setSearchQuery(e.target.value)}
-            className="w-full pl-8 pr-3 py-2 text-xs border border-slate-200 rounded-xl bg-slate-50 text-slate-800 focus:outline-none focus:ring-2 focus:ring-indigo-200"
+            className="w-full pl-8 pr-3 py-2 text-xs border border-slate-200 rounded-xl bg-slate-50 text-slate-800 focus:outline-none"
           />
         </div>
 
-        <SelectFilter value={selectedStatus} onChange={setSelectedStatus}
+        <SelectFilter
+          value={selectedStatus}
+          onChange={setSelectedStatus}
           options={[
             { value: "ALL", label: "All Status" },
             { value: "AVAILABLE", label: "Available" },
-            { value: "HELD", label: "Hold" },
+            { value: "HELD", label: "On Hold" },
             { value: "BOOKED", label: "Booked" },
             { value: "SOLD", label: "Sold" },
             { value: "BLOCKED", label: "Cancelled" },
-          ]} />
+          ]}
+        />
 
-        <SelectFilter value={selectedType} onChange={setSelectedType}
+        <SelectFilter
+          value={selectedCategory}
+          onChange={(v) => setSelectedCategory(v as any)}
           options={[
-            { value: "ALL", label: "All Types" },
-            { value: "PLOT", label: "Plot" },
-            { value: "1BHK", label: "1 BHK" },
-            { value: "2BHK", label: "2 BHK" },
-            { value: "3BHK", label: "3 BHK" },
-            { value: "4BHK", label: "4 BHK" },
-            { value: "VILLA", label: "Villa" },
-            { value: "PENTHOUSE", label: "Penthouse" },
-          ]} />
-
-        <input type="number" placeholder="Min ₹" value={minPrice}
-          onChange={(e) => setMinPrice(e.target.value)}
-          className="w-20 px-3 py-2 text-xs border border-slate-200 rounded-xl bg-slate-50 text-slate-700 focus:outline-none" />
-
-        <input type="number" placeholder="Max ₹" value={maxPrice}
-          onChange={(e) => setMaxPrice(e.target.value)}
-          className="w-20 px-3 py-2 text-xs border border-slate-200 rounded-xl bg-slate-50 text-slate-700 focus:outline-none" />
+            { value: "ALL", label: "All Categories" },
+            { value: "1BHK", label: "1BHK (Avalon / Iolite)" },
+            { value: "STUDIO", label: "Studio (Xena)" },
+            { value: "CORNER_PLC", label: "Corner PLC Only (+2.5%)" },
+          ]}
+        />
 
         <div className="ml-auto">
-          <SelectFilter value={sortBy} onChange={setSortBy}
+          <SelectFilter
+            value={sortBy}
+            onChange={setSortBy}
             options={[
-              { value: "unitNumber", label: "Sort: Unit no." },
-              { value: "price_asc",  label: "Price: Low → High" },
+              { value: "unitNumber", label: "Sort: Unit No." },
+              { value: "price_asc", label: "Price: Low → High" },
               { value: "price_desc", label: "Price: High → Low" },
-              { value: "area",       label: "Area: Largest" },
-            ]} />
+              { value: "area", label: "SBUA: Largest" },
+            ]}
+          />
         </div>
       </div>
 
       {/* ── Unit Grid ── */}
       {filteredUnits.length === 0 ? (
-        <div className="bg-white rounded-2xl border border-slate-200 shadow-sm p-16 text-center">
+        <div className="bg-white rounded-2xl border border-slate-200 shadow-2xs p-14 text-center">
           <p className="text-slate-400 text-sm font-medium">No units match the current filters.</p>
           <button
-            onClick={() => { setSelectedStatus("ALL"); setSelectedType("ALL"); setSearchQuery(""); setMinPrice(""); setMaxPrice(""); }}
-            className="mt-3 text-xs text-indigo-500 font-semibold hover:underline"
+            onClick={() => {
+              setSelectedFloor("ALL");
+              setSelectedStatus("ALL");
+              setSelectedCategory("ALL");
+              setSearchQuery("");
+            }}
+            className="mt-3 text-xs text-[#3B8CFF] font-bold hover:underline cursor-pointer"
           >
-            Clear all filters
+            Reset all filters
           </button>
         </div>
       ) : (
         <div
           className="grid gap-2.5"
-          style={{ gridTemplateColumns: "repeat(auto-fill, minmax(95px, 1fr))" }}
+          style={{ gridTemplateColumns: "repeat(auto-fill, minmax(128px, 1fr))" }}
         >
           {filteredUnits.map((unit) => (
             <UnitCard
-              key={unit.id}
+              key={unit.unitNumber}
               unit={unit}
               userRole={userRole}
-              onViewDetail={setDrawerUnit}
+              onViewDetail={(u) => setDrawerUnitNumber(u.unitNumber)}
+              onOpenCostSheetModal={(u) => setCostSheetUnit(u)}
               onHold={setHoldUnit}
               onRelease={handleRelease}
               onStatusChange={handleStatusChange}
@@ -867,17 +1132,47 @@ export function InventoryGrid({ projects, initialUnits, userRole, leads }: Props
         </div>
       )}
 
-      {/* ── Right Side Drawer ── */}
+      {/* ── Right Side Drawer (Axio Area Statement & Cost Sheet) ── */}
       {drawerUnit && (
         <UnitDrawer
           unit={drawerUnit}
-          onClose={() => setDrawerUnit(null)}
+          onClose={() => setDrawerUnitNumber(null)}
           userRole={userRole}
-          leads={leads}
-          onHold={(u) => { setDrawerUnit(null); setHoldUnit(u); }}
+          onHold={(u) => {
+            setDrawerUnitNumber(null);
+            setHoldUnit(u);
+          }}
           onRelease={handleRelease}
           onStatusChange={handleStatusChange}
+          onOpenCostSheetModal={(u) => {
+            setDrawerUnitNumber(null);
+            setCostSheetUnit(u);
+          }}
           isPending={isPending}
+        />
+      )}
+
+      {/* ── Full Axio Cost Sheet & PDF Modal directly from Inventory ── */}
+      {costSheetUnit && (
+        <AxioCostSheetModal
+          isOpen={true}
+          onClose={() => setCostSheetUnit(null)}
+          customerName={costSheetUnit.customerName || "Prospective Buyer"}
+          initialUnitNumber={costSheetUnit.unitNumber}
+          onApplyCostSheet={(breakdown) => {
+            writeInventoryUnitSync({
+              unitNumber: breakdown.unit.unitNumber,
+              status: costSheetUnit.status === "SOLD" ? "SOLD" : "BOOKED",
+              customerId: costSheetUnit.customerId,
+              customerName: costSheetUnit.customerName || "Assigned Buyer",
+              customerPhone: costSheetUnit.customerPhone,
+              agreementValue: breakdown.agreementValue,
+              grandTotal: breakdown.grandTotal,
+            });
+            showToast(
+              `Unit ${breakdown.unit.unitNumber} synced (${formatCurrency(breakdown.agreementValue)})`
+            );
+          }}
         />
       )}
 
@@ -903,26 +1198,34 @@ export function InventoryGrid({ projects, initialUnits, userRole, leads }: Props
       <AddInventoryModal
         isOpen={isAddModalOpen}
         onClose={() => setIsAddModalOpen(false)}
-        projects={allProjects}
-        selectedProjectId={selectedProjectId}
+        projects={projects}
+        selectedProjectId={projects?.[0]?.id || "ALL"}
       />
     </div>
   );
 }
 
-/* ── Small reusable select ── */
+/* ── Reusable Select ── */
 function SelectFilter({
-  value, onChange, options,
-}: { value: string; onChange: (v: string) => void; options: { value: string; label: string }[] }) {
+  value,
+  onChange,
+  options,
+}: {
+  value: string;
+  onChange: (v: string) => void;
+  options: { value: string; label: string }[];
+}) {
   return (
     <div className="relative">
       <select
         value={value}
         onChange={(e) => onChange(e.target.value)}
-        className="appearance-none pl-3 pr-7 py-2 text-xs border border-slate-200 rounded-xl bg-slate-50 text-slate-700 focus:outline-none cursor-pointer"
+        className="appearance-none pl-3 pr-7 py-2 text-xs border border-slate-200 rounded-xl bg-slate-50 text-slate-700 focus:outline-none cursor-pointer font-semibold"
       >
         {options.map((o) => (
-          <option key={o.value} value={o.value}>{o.label}</option>
+          <option key={o.value} value={o.value}>
+            {o.label}
+          </option>
         ))}
       </select>
       <ChevronDown className="w-3 h-3 text-slate-400 absolute right-2 top-2.5 pointer-events-none" />

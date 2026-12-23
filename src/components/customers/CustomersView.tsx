@@ -16,7 +16,6 @@ import {
   ArrowRight,
   Mail,
   MessageSquare,
-  Sparkles,
   Award,
   TrendingUp,
   ShieldCheck,
@@ -274,7 +273,7 @@ export function CustomersView({
             </span>
           </div>
           <div className="w-11 h-11 rounded-2xl bg-blue-50 border border-blue-100 flex items-center justify-center text-[#3B8CFF]">
-            <Sparkles className="w-5 h-5" />
+            <TrendingUp className="w-5 h-5" />
           </div>
         </div>
 

@@ -57,6 +57,7 @@ import {
   getAxioUnitByNumber,
   getAxioUnitsForFloor,
 } from "@/lib/axio-area-statement";
+import { writeInventoryUnitSync } from "@/lib/inventory-sync";
 import { AxioCostSheetModal } from "./AxioCostSheetModal";
 import { RecordPaymentModal } from "@/components/payments/RecordPaymentModal";
 import { PrintableDemandLetter } from "@/components/payments/PrintableDemandLetter";
@@ -177,12 +178,76 @@ const AXIO_CLP_STAGES: { index: number; title: string; pct: number; extraNote?: 
   },
 ];
 
+type CoOwnerRole = "CO_OWNER" | "NOMINEE" | "SECONDARY_CONTACT";
+
 interface CoOwnerEntry {
   id: string;
+  role?: CoOwnerRole;
+  salutation?: string;
+  firstName?: string;
+  lastName?: string;
+  relationPrefix?: string;
+  relationName?: string;
+  relationship?: string;
+  phone?: string;
+  email?: string;
+  panNumber?: string;
+  aadhaarNumber?: string;
+  dob?: string;
+  nationality?: string;
+  profession?: string;
+  residentialStatus?: string;
+  ownershipPercent?: string;
+  sameAddressAsPrimary?: boolean;
+  address?: string;
+  photoUrl?: string;
+  // Backward-compatible legacy fields
   coOwnerName: string;
   secondaryContact: string;
   nomineeName: string;
-  photoUrl?: string;
+}
+
+const CO_OWNER_ROLE_META: Record<CoOwnerRole, { label: string; badgeClass: string }> = {
+  CO_OWNER: {
+    label: "Co-Owner (Joint Buyer)",
+    badgeClass: "bg-[#F0F6FF] text-[#2570E8] border-blue-200",
+  },
+  NOMINEE: {
+    label: "Nominee",
+    badgeClass: "bg-purple-50 text-purple-700 border-purple-200",
+  },
+  SECONDARY_CONTACT: {
+    label: "Secondary Contact",
+    badgeClass: "bg-slate-100 text-slate-700 border-slate-200",
+  },
+};
+
+function parsePersonName(rawName: string): {
+  salutation: string;
+  firstName: string;
+  middleName: string;
+  lastName: string;
+} {
+  const cleaned = String(rawName || "").trim();
+  const salMatch = cleaned.match(/^(Mr\.|Ms\.|Mrs\.|Dr\.)\s*/i);
+  const salutation = salMatch ? salMatch[1] : "Mr.";
+  const rest = salMatch ? cleaned.slice(salMatch[0].length).trim() : cleaned;
+  const parts = rest.split(/\s+/).filter(Boolean);
+  if (parts.length === 0) return { salutation, firstName: "", middleName: "", lastName: "" };
+  if (parts.length === 1) return { salutation, firstName: parts[0], middleName: "", lastName: "" };
+  if (parts.length === 2) return { salutation, firstName: parts[0], middleName: "", lastName: parts[1] };
+  return {
+    salutation,
+    firstName: parts[0],
+    middleName: parts.slice(1, -1).join(" "),
+    lastName: parts[parts.length - 1],
+  };
+}
+
+function composePersonName(salutation: string, firstName: string, middleName: string, lastName: string): string {
+  return [salutation.trim(), firstName.trim(), middleName.trim(), lastName.trim()]
+    .filter(Boolean)
+    .join(" ");
 }
 
 function resizePassportPhoto(file: File): Promise<string> {
@@ -234,12 +299,36 @@ export function CustomerProfileDetailView({
   onBack,
   onCustomerUpdate,
 }: Props) {
-  // Default/Fallback Customer matching screenshot exactly: Pratik Gowardhane
+  // Parse initial name & Lead Enquiry fields cleanly (1:1 sync with Leads Form)
+  const initialParsedName = parsePersonName(initialCustomer?.name || "Pratik Gowardhane");
+
   const [customer, setCustomer] = useState({
     id: initialCustomer?.id || "cust-pratik",
+    salutation: initialCustomer?.salutation || initialParsedName.salutation,
+    firstName: initialCustomer?.firstName || initialParsedName.firstName,
+    middleName: initialCustomer?.middleName || initialParsedName.middleName,
+    lastName: initialCustomer?.lastName || initialParsedName.lastName,
     name: initialCustomer?.name || "Pratik Gowardhane",
     phone: initialCustomer?.phone || "7045901129",
     email: initialCustomer?.email || "pratik291190@gmail.com",
+    panNumber: (() => {
+      if (initialCustomer?.panNumber) return initialCustomer.panNumber;
+      const act = (initialCustomer?.activities || []).find(
+        (a: any) => typeof a?.notes === "string" && /PAN:/i.test(a.notes)
+      );
+      const m = act?.notes?.match(/PAN:\s*([A-Z0-9]{10})/i);
+      return m?.[1]?.toUpperCase() || "";
+    })(),
+    aadhaarNumber: initialCustomer?.aadhaarNumber || "",
+    relationPrefix: initialCustomer?.relationPrefix || "S/o",
+    relationName: initialCustomer?.relationName || "",
+    dob: initialCustomer?.dob || "",
+    nationality: initialCustomer?.nationality || "Indian",
+    profession: initialCustomer?.profession || "",
+    residentialStatus: initialCustomer?.residentialStatus || "Resident",
+    city: initialCustomer?.city || "Jaipur",
+    state: initialCustomer?.state || "Rajasthan",
+    pinCode: initialCustomer?.pinCode || "",
     photoUrl: initialCustomer?.photoUrl || "",
     coOwnerName: initialCustomer?.coOwnerName || "",
     secondaryContact: initialCustomer?.secondaryContact || initialCustomer?.secondaryPhone || "",
@@ -282,30 +371,66 @@ export function CustomerProfileDetailView({
       initialCustomer?.secondaryContact ||
       initialCustomer?.secondaryPhone ||
       initialCustomer?.nomineeName;
-    return hasInitial
-      ? [
-        {
-          id: "co-1",
-          coOwnerName: initialCustomer?.coOwnerName || "",
-          secondaryContact:
-            initialCustomer?.secondaryContact || initialCustomer?.secondaryPhone || "",
-          nomineeName: initialCustomer?.nomineeName || "",
-        },
-      ]
-      : [];
+    if (!hasInitial) return [];
+    const parsedCo = parsePersonName(initialCustomer?.coOwnerName || initialCustomer?.nomineeName || "");
+    return [
+      {
+        id: "co-1",
+        role: initialCustomer?.coOwnerName ? "CO_OWNER" : initialCustomer?.nomineeName ? "NOMINEE" : "SECONDARY_CONTACT",
+        firstName: parsedCo.firstName,
+        lastName: parsedCo.lastName,
+        relationship: "",
+        phone: initialCustomer?.secondaryContact || initialCustomer?.secondaryPhone || "",
+        email: "",
+        panNumber: "",
+        ownershipPercent: initialCustomer?.coOwnerName ? "50" : "",
+        sameAddressAsPrimary: true,
+        address: "",
+        coOwnerName: initialCustomer?.coOwnerName || "",
+        secondaryContact:
+          initialCustomer?.secondaryContact || initialCustomer?.secondaryPhone || "",
+        nomineeName: initialCustomer?.nomineeName || "",
+      },
+    ];
   });
-  const [modalCoOwnerName, setModalCoOwnerName] = useState("");
-  const [modalSecondaryContact, setModalSecondaryContact] = useState("");
-  const [modalNomineeName, setModalNomineeName] = useState("");
+  const [modalCoRole, setModalCoRole] = useState<CoOwnerRole>("CO_OWNER");
+  const [modalCoSalutation, setModalCoSalutation] = useState("Mr.");
+  const [modalCoFirstName, setModalCoFirstName] = useState("");
+  const [modalCoLastName, setModalCoLastName] = useState("");
+  const [modalCoRelationPrefix, setModalCoRelationPrefix] = useState("S/o");
+  const [modalCoRelationName, setModalCoRelationName] = useState("");
+  const [modalCoRelationship, setModalCoRelationship] = useState("Spouse");
+  const [modalCoPhone, setModalCoPhone] = useState("");
+  const [modalCoEmail, setModalCoEmail] = useState("");
+  const [modalCoPan, setModalCoPan] = useState("");
+  const [modalCoAadhaar, setModalCoAadhaar] = useState("");
+  const [modalCoDob, setModalCoDob] = useState("");
+  const [modalCoNationality, setModalCoNationality] = useState("Indian");
+  const [modalCoProfession, setModalCoProfession] = useState("");
+  const [modalCoResidentialStatus, setModalCoResidentialStatus] = useState("Resident");
+  const [modalCoOwnership, setModalCoOwnership] = useState("50");
+  const [modalCoSameAddress, setModalCoSameAddress] = useState(true);
+  const [modalCoAddress, setModalCoAddress] = useState("");
   const [modalCoOwnerPhoto, setModalCoOwnerPhoto] = useState("");
 
-  // Form states for edits
-  const [editName, setEditName] = useState(customer.name);
+  // Form states for Customer Details edits (synced with Leads Form)
+  const [editSalutation, setEditSalutation] = useState(customer.salutation);
+  const [editFirstName, setEditFirstName] = useState(customer.firstName);
+  const [editMiddleName, setEditMiddleName] = useState(customer.middleName);
+  const [editLastName, setEditLastName] = useState(customer.lastName);
   const [editPhone, setEditPhone] = useState(customer.phone);
   const [editEmail, setEditEmail] = useState(customer.email);
-  const [editCoOwnerName, setEditCoOwnerName] = useState(customer.coOwnerName);
-  const [editSecondaryContact, setEditSecondaryContact] = useState(customer.secondaryContact);
-  const [editNomineeName, setEditNomineeName] = useState(customer.nomineeName);
+  const [editPanNumber, setEditPanNumber] = useState(customer.panNumber);
+  const [editAadhaarNumber, setEditAadhaarNumber] = useState(customer.aadhaarNumber);
+  const [editRelationPrefix, setEditRelationPrefix] = useState(customer.relationPrefix);
+  const [editRelationName, setEditRelationName] = useState(customer.relationName);
+  const [editDob, setEditDob] = useState(customer.dob);
+  const [editNationality, setEditNationality] = useState(customer.nationality);
+  const [editProfession, setEditProfession] = useState(customer.profession);
+  const [editResidentialStatus, setEditResidentialStatus] = useState(customer.residentialStatus);
+  const [editCity, setEditCity] = useState(customer.city);
+  const [editStateName, setEditStateName] = useState(customer.state);
+  const [editPinCode, setEditPinCode] = useState(customer.pinCode);
   const [editLeadSource, setEditLeadSource] = useState(customer.leadSource);
   const [editSalesOfficer, setEditSalesOfficer] = useState(customer.salesOfficer);
   const [editLeadAssignee, setEditLeadAssignee] = useState(customer.leadAssignee);
@@ -437,7 +562,7 @@ export function CustomerProfileDetailView({
       if (savedSheet) {
         const parsed = JSON.parse(savedSheet) as AxioCostSheetBreakdown;
         if (parsed?.unit?.unitNumber) {
-          setAxioCostSheet(calculateAxioCostSheet(parsed.unit));
+          setAxioCostSheet(calculateAxioCostSheet(parsed.unit, parsed.referral || null));
         }
       }
     } catch {
@@ -446,12 +571,25 @@ export function CustomerProfileDetailView({
   }, [costSheetStorageKey]);
 
   const handleApplyAxioCostSheet = (breakdown: AxioCostSheetBreakdown) => {
+    const previousUnitNumber = axioCostSheet.unit.unitNumber;
     setAxioCostSheet(breakdown);
     try {
       window.localStorage.setItem(costSheetStorageKey, JSON.stringify(breakdown));
     } catch {
       // Ignore storage write errors
     }
+
+    // Sync unit assignment live into Inventory Module
+    writeInventoryUnitSync({
+      unitNumber: breakdown.unit.unitNumber,
+      previousUnitNumber,
+      status: customerDealStage === "CLOSED_WON" ? "SOLD" : "BOOKED",
+      customerId: customer.id,
+      customerName: customer.name,
+      customerPhone: customer.phone,
+      agreementValue: breakdown.agreementValue,
+      grandTotal: breakdown.grandTotal,
+    });
 
     const nextPlanType: PlanUnitType = breakdown.unit.category === "STUDIO" ? "SBUA" : "1BHK";
     setSelectedPlanType(nextPlanType);
@@ -794,56 +932,110 @@ export function CustomerProfileDetailView({
 
   const handleOpenAddCoOwner = () => {
     setEditingCoOwnerId(null);
-    setModalCoOwnerName("");
-    setModalSecondaryContact("");
-    setModalNomineeName("");
+    setModalCoRole("CO_OWNER");
+    setModalCoSalutation("Mr.");
+    setModalCoFirstName("");
+    setModalCoLastName("");
+    setModalCoRelationPrefix("S/o");
+    setModalCoRelationName("");
+    setModalCoRelationship("Spouse");
+    setModalCoPhone("");
+    setModalCoEmail("");
+    setModalCoPan("");
+    setModalCoAadhaar("");
+    setModalCoDob("");
+    setModalCoNationality("Indian");
+    setModalCoProfession("");
+    setModalCoResidentialStatus("Resident");
+    setModalCoOwnership("50");
+    setModalCoSameAddress(true);
+    setModalCoAddress("");
     setModalCoOwnerPhoto("");
     setIsCoOwnerModalOpen(true);
   };
 
   const handleOpenEditCoOwner = (entry: CoOwnerEntry) => {
     setEditingCoOwnerId(entry.id);
-    setModalCoOwnerName(entry.coOwnerName);
-    setModalSecondaryContact(entry.secondaryContact);
-    setModalNomineeName(entry.nomineeName);
+    const inferredRole: CoOwnerRole =
+      entry.role ||
+      (entry.coOwnerName ? "CO_OWNER" : entry.nomineeName ? "NOMINEE" : "SECONDARY_CONTACT");
+    const parsed = parsePersonName(
+      entry.firstName
+        ? `${entry.firstName} ${entry.lastName || ""}`
+        : entry.coOwnerName || entry.nomineeName || ""
+    );
+    setModalCoRole(inferredRole);
+    setModalCoSalutation(entry.salutation || parsed.salutation || "Mr.");
+    setModalCoFirstName(entry.firstName ?? parsed.firstName);
+    setModalCoLastName(entry.lastName ?? parsed.lastName);
+    setModalCoRelationPrefix(entry.relationPrefix || "S/o");
+    setModalCoRelationName(entry.relationName || "");
+    setModalCoRelationship(entry.relationship || "Spouse");
+    setModalCoPhone(entry.phone || entry.secondaryContact || "");
+    setModalCoEmail(entry.email || "");
+    setModalCoPan(entry.panNumber || "");
+    setModalCoAadhaar(entry.aadhaarNumber || "");
+    setModalCoDob(entry.dob || "");
+    setModalCoNationality(entry.nationality || "Indian");
+    setModalCoProfession(entry.profession || "");
+    setModalCoResidentialStatus(entry.residentialStatus || "Resident");
+    setModalCoOwnership(entry.ownershipPercent || (inferredRole === "CO_OWNER" ? "50" : ""));
+    setModalCoSameAddress(entry.sameAddressAsPrimary !== false);
+    setModalCoAddress(entry.address || "");
     setModalCoOwnerPhoto(entry.photoUrl || "");
     setIsCoOwnerModalOpen(true);
   };
 
   const handleSaveCoOwnerEntry = (e: React.FormEvent) => {
     e.preventDefault();
-    const coOwnerName = modalCoOwnerName.trim();
-    const secondaryContact = modalSecondaryContact.trim();
-    const nomineeName = modalNomineeName.trim();
-    if (!coOwnerName && !secondaryContact && !nomineeName) return;
+    const firstName = modalCoFirstName.trim();
+    const lastName = modalCoLastName.trim();
+    const fullName = [modalCoSalutation.trim(), firstName, lastName].filter(Boolean).join(" ");
+    const phone = modalCoPhone.trim();
+    if (!firstName && !phone) return;
+
+    const entryPayload: Omit<CoOwnerEntry, "id"> = {
+      role: modalCoRole,
+      salutation: modalCoSalutation.trim() || "Mr.",
+      firstName,
+      lastName,
+      relationPrefix: modalCoRelationPrefix.trim() || "S/o",
+      relationName: modalCoRelationName.trim(),
+      relationship: modalCoRelationship.trim(),
+      phone,
+      email: modalCoEmail.trim(),
+      panNumber: modalCoPan.trim().toUpperCase(),
+      aadhaarNumber: modalCoAadhaar.trim(),
+      dob: modalCoDob.trim(),
+      nationality: modalCoNationality.trim() || "Indian",
+      profession: modalCoProfession.trim(),
+      residentialStatus: modalCoResidentialStatus.trim() || "Resident",
+      ownershipPercent: modalCoRole === "CO_OWNER" ? modalCoOwnership.trim() : "",
+      sameAddressAsPrimary: modalCoSameAddress,
+      address: modalCoSameAddress ? "" : modalCoAddress.trim(),
+      photoUrl: modalCoOwnerPhoto,
+      // Keep legacy fields populated for backward compatibility
+      coOwnerName: modalCoRole === "CO_OWNER" ? fullName : "",
+      secondaryContact: phone,
+      nomineeName: modalCoRole === "NOMINEE" ? fullName : "",
+    };
 
     if (editingCoOwnerId) {
       const next = coOwnerEntries.map((item) =>
-        item.id === editingCoOwnerId
-          ? {
-            ...item,
-            coOwnerName,
-            secondaryContact,
-            nomineeName,
-            photoUrl: modalCoOwnerPhoto,
-          }
-          : item
+        item.id === editingCoOwnerId ? { ...item, ...entryPayload } : item
       );
       persistCoOwners(next);
-      showToast("Co-Owner / Nominee details updated!");
+      showToast(`${CO_OWNER_ROLE_META[modalCoRole].label} updated!`);
     } else {
       const next = [
         ...coOwnerEntries,
         {
           id: `co-${Date.now()}`,
-          coOwnerName,
-          secondaryContact,
-          nomineeName,
-          photoUrl: modalCoOwnerPhoto,
+          ...entryPayload,
         },
       ];
       persistCoOwners(next);
-      showToast("Co-Owner, Secondary & Nominee added!");
+      showToast(`${CO_OWNER_ROLE_META[modalCoRole].label} added!`);
     }
 
     setIsCoOwnerModalOpen(false);
@@ -861,25 +1053,49 @@ export function CustomerProfileDetailView({
       const savedDetails = window.localStorage.getItem(detailsStorageKey);
       if (savedDetails) {
         const parsed = JSON.parse(savedDetails);
+        const parsedFromName = parsed.name ? parsePersonName(parsed.name) : null;
         setCustomer((prev) => ({
           ...prev,
+          salutation: parsed.salutation ?? parsedFromName?.salutation ?? prev.salutation,
+          firstName: parsed.firstName ?? parsedFromName?.firstName ?? prev.firstName,
+          middleName: parsed.middleName ?? parsedFromName?.middleName ?? prev.middleName,
+          lastName: parsed.lastName ?? parsedFromName?.lastName ?? prev.lastName,
           name: parsed.name ?? prev.name,
           phone: parsed.phone ?? prev.phone,
           email: parsed.email ?? prev.email,
+          panNumber: parsed.panNumber ?? prev.panNumber,
+          aadhaarNumber: parsed.aadhaarNumber ?? prev.aadhaarNumber,
+          relationPrefix: parsed.relationPrefix ?? prev.relationPrefix,
+          relationName: parsed.relationName ?? prev.relationName,
+          dob: parsed.dob ?? prev.dob,
+          nationality: parsed.nationality ?? prev.nationality,
+          profession: parsed.profession ?? prev.profession,
+          residentialStatus: parsed.residentialStatus ?? prev.residentialStatus,
+          city: parsed.city ?? prev.city,
+          state: parsed.state ?? prev.state,
+          pinCode: parsed.pinCode ?? prev.pinCode,
           photoUrl: parsed.photoUrl ?? prev.photoUrl,
-          coOwnerName: parsed.coOwnerName ?? prev.coOwnerName,
-          secondaryContact: parsed.secondaryContact ?? prev.secondaryContact,
-          nomineeName: parsed.nomineeName ?? prev.nomineeName,
           leadSource: parsed.leadSource ?? prev.leadSource,
           salesOfficer: parsed.salesOfficer ?? prev.salesOfficer,
           leadAssignee: parsed.leadAssignee ?? prev.leadAssignee,
         }));
-        if (parsed.name !== undefined) setEditName(parsed.name);
+        if (parsed.salutation !== undefined) setEditSalutation(parsed.salutation);
+        if (parsed.firstName !== undefined) setEditFirstName(parsed.firstName);
+        if (parsed.middleName !== undefined) setEditMiddleName(parsed.middleName);
+        if (parsed.lastName !== undefined) setEditLastName(parsed.lastName);
         if (parsed.phone !== undefined) setEditPhone(parsed.phone);
         if (parsed.email !== undefined) setEditEmail(parsed.email);
-        if (parsed.coOwnerName !== undefined) setEditCoOwnerName(parsed.coOwnerName);
-        if (parsed.secondaryContact !== undefined) setEditSecondaryContact(parsed.secondaryContact);
-        if (parsed.nomineeName !== undefined) setEditNomineeName(parsed.nomineeName);
+        if (parsed.panNumber !== undefined) setEditPanNumber(parsed.panNumber);
+        if (parsed.aadhaarNumber !== undefined) setEditAadhaarNumber(parsed.aadhaarNumber);
+        if (parsed.relationPrefix !== undefined) setEditRelationPrefix(parsed.relationPrefix);
+        if (parsed.relationName !== undefined) setEditRelationName(parsed.relationName);
+        if (parsed.dob !== undefined) setEditDob(parsed.dob);
+        if (parsed.nationality !== undefined) setEditNationality(parsed.nationality);
+        if (parsed.profession !== undefined) setEditProfession(parsed.profession);
+        if (parsed.residentialStatus !== undefined) setEditResidentialStatus(parsed.residentialStatus);
+        if (parsed.city !== undefined) setEditCity(parsed.city);
+        if (parsed.state !== undefined) setEditStateName(parsed.state);
+        if (parsed.pinCode !== undefined) setEditPinCode(parsed.pinCode);
         if (parsed.leadSource !== undefined) setEditLeadSource(parsed.leadSource);
         if (parsed.salesOfficer !== undefined) setEditSalesOfficer(parsed.salesOfficer);
         if (parsed.leadAssignee !== undefined) setEditLeadAssignee(parsed.leadAssignee);
@@ -1110,14 +1326,29 @@ export function CustomerProfileDetailView({
 
   const handleSaveCustomerDetails = (e: React.FormEvent) => {
     e.preventDefault();
+    const composedName =
+      composePersonName(editSalutation, editFirstName, editMiddleName, editLastName) || customer.name;
     const updatedDetails = {
-      name: editName.trim(),
+      salutation: editSalutation.trim() || "Mr.",
+      firstName: editFirstName.trim(),
+      middleName: editMiddleName.trim(),
+      lastName: editLastName.trim(),
+      name: composedName,
       phone: editPhone.trim(),
       email: editEmail.trim(),
+      panNumber: editPanNumber.trim().toUpperCase(),
+      aadhaarNumber: editAadhaarNumber.trim(),
+      relationPrefix: editRelationPrefix.trim() || "S/o",
+      relationName: editRelationName.trim(),
+      dob: editDob.trim(),
+      nationality: editNationality.trim() || "Indian",
+      profession: editProfession.trim(),
+      residentialStatus: editResidentialStatus.trim() || "Resident",
+      city: editCity.trim(),
+      state: editStateName.trim(),
+      pinCode: editPinCode.trim(),
+      correspondenceAddress: editCorrespondenceAddress.trim(),
       photoUrl: customer.photoUrl,
-      coOwnerName: editCoOwnerName.trim(),
-      secondaryContact: editSecondaryContact.trim(),
-      nomineeName: editNomineeName.trim(),
       leadSource: editLeadSource.trim() || "Direct",
       salesOfficer: editSalesOfficer.trim(),
       leadAssignee: editLeadAssignee.trim(),
@@ -1128,6 +1359,17 @@ export function CustomerProfileDetailView({
     }));
     try {
       window.localStorage.setItem(detailsStorageKey, JSON.stringify(updatedDetails));
+      // Keep Billing Recipients Mailing/Correspondence Address 100% synced
+      const existingBilling = JSON.parse(window.localStorage.getItem(billingStorageKey) || "{}");
+      window.localStorage.setItem(
+        billingStorageKey,
+        JSON.stringify({
+          ...existingBilling,
+          billingEmail: existingBilling.billingEmail || customer.billingEmail,
+          correspondenceAddress: updatedDetails.correspondenceAddress,
+          permanentAddress: existingBilling.permanentAddress ?? customer.permanentAddress,
+        })
+      );
     } catch {
       // Ignore storage write errors
     }
@@ -1142,7 +1384,7 @@ export function CustomerProfileDetailView({
       });
     }
     setIsEditingCustomer(false);
-    showToast("Customer details updated successfully!");
+    showToast("Customer details updated & synced!");
   };
 
   const handleSaveBillingDetails = (e: React.FormEvent) => {
@@ -1410,7 +1652,6 @@ export function CustomerProfileDetailView({
             title={`Lead Source: ${customer.leadSource || "Direct"}`}
             className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-emerald-600 text-white shadow-xs shadow-emerald-600/20 text-[11px] max-w-[190px] sm:max-w-[215px]"
           >
-            <Sparkles className="w-3 h-3 text-emerald-100 flex-shrink-0" />
             <span className="text-emerald-100 font-medium flex-shrink-0">Source:</span>
             <span className="font-bold text-white truncate">
               {(customer.leadSource || "Direct").split("/")[0].trim()}
@@ -1508,18 +1749,111 @@ export function CustomerProfileDetailView({
                 )}
               </div>
 
-              <div className="flex-1 min-w-0 w-full grid grid-cols-1 sm:grid-cols-2 gap-4">
+              <div className="flex-1 min-w-0 w-full grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-x-4 gap-y-3">
                 <div>
-                  <span className="text-xs text-slate-400 block mb-0.5">Name</span>
-                  <span className="text-xs font-bold text-slate-900 block">{customer.name}</span>
+                  <span className="text-[11px] text-slate-400 block mb-0.5">Primary Applicant Name</span>
+                  <span className="text-xs font-bold text-slate-900 block">
+                    {customer.name}
+                  </span>
                 </div>
                 <div>
-                  <span className="text-xs text-slate-400 block mb-0.5">Phone</span>
+                  <span className="text-[11px] text-slate-400 block mb-0.5">
+                    {customer.relationPrefix || "S/o"} (Father / Spouse)
+                  </span>
+                  <span
+                    className={`text-xs block ${
+                      customer.relationName ? "font-bold text-slate-900" : "font-medium text-slate-400"
+                    }`}
+                  >
+                    {customer.relationName || "Not added"}
+                  </span>
+                </div>
+                <div>
+                  <span className="text-[11px] text-slate-400 block mb-0.5">Mobile Number</span>
                   <span className="text-xs font-bold text-slate-900 block">{customer.phone}</span>
                 </div>
-                <div className="sm:col-span-2">
-                  <span className="text-xs text-slate-400 block mb-0.5">Email</span>
+                <div>
+                  <span className="text-[11px] text-slate-400 block mb-0.5">Email Address</span>
                   <span className="text-xs font-bold text-slate-900 block break-all">{customer.email}</span>
+                </div>
+                <div>
+                  <span className="text-[11px] text-slate-400 block mb-0.5">PAN Card No.</span>
+                  <span
+                    className={`text-xs block font-mono ${
+                      customer.panNumber ? "font-bold text-slate-900" : "font-medium text-slate-400"
+                    }`}
+                  >
+                    {customer.panNumber || "Not added"}
+                  </span>
+                </div>
+                <div>
+                  <span className="text-[11px] text-slate-400 block mb-0.5">Aadhaar No.</span>
+                  <span
+                    className={`text-xs block font-mono ${
+                      customer.aadhaarNumber ? "font-bold text-slate-900" : "font-medium text-slate-400"
+                    }`}
+                  >
+                    {customer.aadhaarNumber || "Not added"}
+                  </span>
+                </div>
+                <div>
+                  <span className="text-[11px] text-slate-400 block mb-0.5">DOB / Age</span>
+                  <span
+                    className={`text-xs block ${
+                      customer.dob ? "font-bold text-slate-900" : "font-medium text-slate-400"
+                    }`}
+                  >
+                    {customer.dob
+                      ? (() => {
+                          const age = Math.floor(
+                            (Date.now() - new Date(customer.dob).getTime()) / (365.25 * 24 * 3600 * 1000)
+                          );
+                          return age > 0 && age < 120 ? `${customer.dob} (${age} yrs)` : customer.dob;
+                        })()
+                      : "Not added"}
+                  </span>
+                </div>
+                <div>
+                  <span className="text-[11px] text-slate-400 block mb-0.5">Profession</span>
+                  <span
+                    className={`text-xs block ${
+                      customer.profession ? "font-bold text-slate-900" : "font-medium text-slate-400"
+                    }`}
+                  >
+                    {customer.profession || "Not added"}
+                  </span>
+                </div>
+                <div>
+                  <span className="text-[11px] text-slate-400 block mb-0.5">Residential Status</span>
+                  <span className="inline-flex text-[11px] font-bold px-2 py-0.5 rounded-md bg-[#F0F6FF] text-[#2570E8] border border-blue-200/80">
+                    {customer.residentialStatus || "Resident"}
+                  </span>
+                </div>
+                <div className="sm:col-span-2 lg:col-span-3 pt-2 border-t border-slate-100 space-y-1.5 text-xs">
+                  <div className="flex flex-wrap items-center gap-x-5 gap-y-1">
+                    <span>
+                      <span className="text-slate-400">Nationality:</span>{" "}
+                      <strong className="text-slate-800">{customer.nationality || "Indian"}</strong>
+                    </span>
+                    <span>
+                      <span className="text-slate-400">City:</span>{" "}
+                      <strong className="text-slate-800">{customer.city || "—"}</strong>
+                    </span>
+                    <span>
+                      <span className="text-slate-400">State:</span>{" "}
+                      <strong className="text-slate-800">{customer.state || "—"}</strong>
+                    </span>
+                    <span>
+                      <span className="text-slate-400">PIN:</span>{" "}
+                      <strong className="text-slate-800 font-mono">{customer.pinCode || "—"}</strong>
+                    </span>
+                  </div>
+                  <div>
+                    <span className="text-slate-400">Mailing Address:</span>{" "}
+                    <strong className={customer.correspondenceAddress ? "text-slate-800" : "text-slate-400 font-medium"}>
+                      {customer.correspondenceAddress || "Not added"}
+                    </strong>
+                  </div>
                 </div>
               </div>
             </div>
@@ -1546,122 +1880,230 @@ export function CustomerProfileDetailView({
               </div>
 
               <div className="space-y-3">
-                {coOwnerEntries.map((entry, idx) => (
-                  <div
-                    key={entry.id}
-                    className="p-3.5 rounded-xl bg-slate-50/90 border border-slate-200/70 space-y-2.5"
-                  >
-                    <div className="flex items-center justify-between gap-2">
-                      <span className="text-[10px] font-bold uppercase tracking-wider text-slate-400">
-                        Entry #{idx + 1}
-                      </span>
-                      <div className="flex items-center gap-2">
-                        <button
-                          type="button"
-                          onClick={() => handleOpenEditCoOwner(entry)}
-                          className="text-[11px] font-semibold text-[#3B8CFF] hover:text-[#2570E8] flex items-center gap-1 cursor-pointer"
-                        >
-                          <Edit2 className="w-3 h-3" />
-                          <span>Edit</span>
-                        </button>
-                        <button
-                          type="button"
-                          onClick={() => handleDeleteCoOwnerEntry(entry.id)}
-                          className="text-[11px] font-semibold text-slate-400 hover:text-rose-600 flex items-center gap-1 cursor-pointer"
-                          title="Remove entry"
-                        >
-                          <Trash2 className="w-3 h-3" />
-                        </button>
-                      </div>
-                    </div>
+                {coOwnerEntries.map((entry, idx) => {
+                  const roleKey: CoOwnerRole =
+                    entry.role ||
+                    (entry.coOwnerName
+                      ? "CO_OWNER"
+                      : entry.nomineeName
+                      ? "NOMINEE"
+                      : "SECONDARY_CONTACT");
+                  const roleMeta = CO_OWNER_ROLE_META[roleKey];
+                  const displayName =
+                    [entry.salutation, entry.firstName, entry.lastName].filter(Boolean).join(" ") ||
+                    entry.coOwnerName ||
+                    entry.nomineeName ||
+                    "Not added";
+                  const displayPhone = entry.phone || entry.secondaryContact || "Not added";
+                  const resolvedAddress =
+                    entry.sameAddressAsPrimary !== false
+                      ? customer.correspondenceAddress
+                        ? `${customer.correspondenceAddress} (Same as Primary)`
+                        : "Same as Primary Applicant"
+                      : entry.address || "Not added";
 
-                    <div className="flex flex-col sm:flex-row items-start sm:items-center gap-4">
-                      {/* Co-Owner Passport-Size Photo (matching 35x45mm Portrait Ratio) */}
-                      <div className="relative group flex-shrink-0">
-                        <label
-                          className="block w-[78px] h-[98px] rounded-xl border border-dashed border-slate-300 bg-white hover:border-emerald-500 hover:bg-emerald-50/30 overflow-hidden cursor-pointer transition relative shadow-2xs"
-                          title="Upload Co-Owner Passport Photo"
-                        >
-                          {entry.photoUrl ? (
-                            <>
-                              <img
-                                src={entry.photoUrl}
-                                alt={entry.coOwnerName || `Entry #${idx + 1}`}
-                                className="w-full h-full object-cover"
-                              />
-                              <div className="absolute inset-0 bg-slate-900/45 opacity-0 group-hover:opacity-100 transition flex flex-col items-center justify-center text-white text-[10px] font-semibold gap-0.5">
-                                <Camera className="w-3.5 h-3.5" />
-                                <span>Change</span>
-                              </div>
-                            </>
-                          ) : (
-                            <div className="w-full h-full flex flex-col items-center justify-center text-slate-400 group-hover:text-emerald-600 px-1 text-center gap-1">
-                              <Camera className="w-4 h-4" />
-                              <span className="text-[9px] font-semibold leading-tight">
-                                Passport Photo
-                              </span>
-                            </div>
+                  return (
+                    <div
+                      key={entry.id}
+                      className="p-3.5 rounded-xl bg-slate-50/90 border border-slate-200/70 space-y-2.5"
+                    >
+                      <div className="flex flex-wrap items-center justify-between gap-2">
+                        <div className="flex items-center gap-2">
+                          <span className="text-[10px] font-bold uppercase tracking-wider text-slate-400">
+                            Entry #{idx + 1}
+                          </span>
+                          <span
+                            className={`text-[10px] font-bold px-2 py-0.5 rounded-full border ${roleMeta.badgeClass}`}
+                          >
+                            {roleMeta.label}
+                          </span>
+                          {roleKey === "CO_OWNER" && entry.ownershipPercent && (
+                            <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-emerald-50 text-emerald-700 border border-emerald-200">
+                              Share: {entry.ownershipPercent}%
+                            </span>
                           )}
-                          <input
-                            type="file"
-                            accept="image/*"
-                            className="hidden"
-                            onChange={(e) => {
-                              handleCoOwnerInlinePhotoUpload(entry.id, e.target.files?.[0]);
-                              e.target.value = "";
-                            }}
-                          />
-                        </label>
-                        {entry.photoUrl && (
+                        </div>
+                        <div className="flex items-center gap-2">
                           <button
                             type="button"
-                            onClick={() => handleRemoveCoOwnerPhoto(entry.id)}
-                            className="absolute -top-1.5 -right-1.5 w-5 h-5 rounded-full bg-white border border-slate-200 text-slate-500 hover:text-rose-600 hover:border-rose-300 shadow-xs flex items-center justify-center opacity-0 group-hover:opacity-100 transition cursor-pointer"
-                            title="Remove photo"
+                            onClick={() => handleOpenEditCoOwner(entry)}
+                            className="text-[11px] font-semibold text-[#3B8CFF] hover:text-[#2570E8] flex items-center gap-1 cursor-pointer"
                           >
-                            <X className="w-3 h-3" />
+                            <Edit2 className="w-3 h-3" />
+                            <span>Edit</span>
                           </button>
-                        )}
+                          <button
+                            type="button"
+                            onClick={() => handleDeleteCoOwnerEntry(entry.id)}
+                            className="text-[11px] font-semibold text-slate-400 hover:text-rose-600 flex items-center gap-1 cursor-pointer"
+                            title="Remove entry"
+                          >
+                            <Trash2 className="w-3 h-3" />
+                          </button>
+                        </div>
                       </div>
 
-                      <div className="flex-1 min-w-0 w-full grid grid-cols-1 sm:grid-cols-3 gap-3">
-                        <div>
-                          <span className="text-[11px] text-slate-400 block mb-0.5">Co-Owner Name</span>
-                          <span
-                            className={`text-xs block ${entry.coOwnerName
-                                ? "font-bold text-slate-900"
-                                : "font-medium text-slate-400"
-                              }`}
+                      <div className="flex flex-col sm:flex-row items-start gap-4">
+                        {/* Passport-Size Photo (35x45mm Portrait Ratio) */}
+                        <div className="relative group flex-shrink-0">
+                          <label
+                            className="block w-[78px] h-[98px] rounded-xl border border-dashed border-slate-300 bg-white hover:border-[#3B8CFF] hover:bg-blue-50/30 overflow-hidden cursor-pointer transition relative shadow-2xs"
+                            title="Upload Passport Photo"
                           >
-                            {entry.coOwnerName || "Not added"}
-                          </span>
+                            {entry.photoUrl ? (
+                              <>
+                                <img
+                                  src={entry.photoUrl}
+                                  alt={displayName}
+                                  className="w-full h-full object-cover"
+                                />
+                                <div className="absolute inset-0 bg-slate-900/45 opacity-0 group-hover:opacity-100 transition flex flex-col items-center justify-center text-white text-[10px] font-semibold gap-0.5">
+                                  <Camera className="w-3.5 h-3.5" />
+                                  <span>Change</span>
+                                </div>
+                              </>
+                            ) : (
+                              <div className="w-full h-full flex flex-col items-center justify-center text-slate-400 group-hover:text-[#3B8CFF] px-1 text-center gap-1">
+                                <Camera className="w-4 h-4" />
+                                <span className="text-[9px] font-semibold leading-tight">
+                                  Passport Photo
+                                </span>
+                              </div>
+                            )}
+                            <input
+                              type="file"
+                              accept="image/*"
+                              className="hidden"
+                              onChange={(e) => {
+                                handleCoOwnerInlinePhotoUpload(entry.id, e.target.files?.[0]);
+                                e.target.value = "";
+                              }}
+                            />
+                          </label>
+                          {entry.photoUrl && (
+                            <button
+                              type="button"
+                              onClick={() => handleRemoveCoOwnerPhoto(entry.id)}
+                              className="absolute -top-1.5 -right-1.5 w-5 h-5 rounded-full bg-white border border-slate-200 text-slate-500 hover:text-rose-600 hover:border-rose-300 shadow-xs flex items-center justify-center opacity-0 group-hover:opacity-100 transition cursor-pointer"
+                              title="Remove photo"
+                            >
+                              <X className="w-3 h-3" />
+                            </button>
+                          )}
                         </div>
-                        <div>
-                          <span className="text-[11px] text-slate-400 block mb-0.5">Secondary Contact</span>
-                          <span
-                            className={`text-xs block ${entry.secondaryContact
-                                ? "font-bold text-slate-900"
-                                : "font-medium text-slate-400"
+
+                        <div className="flex-1 min-w-0 w-full grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-x-4 gap-y-2.5">
+                          <div>
+                            <span className="text-[11px] text-slate-400 block mb-0.5">Full Name</span>
+                            <span className="text-xs font-bold text-slate-900 block">{displayName}</span>
+                          </div>
+                          <div>
+                            <span className="text-[11px] text-slate-400 block mb-0.5">
+                              {entry.relationPrefix || "S/o"} (Father / Spouse)
+                            </span>
+                            <span
+                              className={`text-xs block ${
+                                entry.relationName ? "font-bold text-slate-900" : "font-medium text-slate-400"
                               }`}
-                          >
-                            {entry.secondaryContact || "Not added"}
-                          </span>
-                        </div>
-                        <div>
-                          <span className="text-[11px] text-slate-400 block mb-0.5">Nominee Name</span>
-                          <span
-                            className={`text-xs block ${entry.nomineeName
-                                ? "font-bold text-slate-900"
-                                : "font-medium text-slate-400"
+                            >
+                              {entry.relationName || "Not added"}
+                            </span>
+                          </div>
+                          <div>
+                            <span className="text-[11px] text-slate-400 block mb-0.5">Relationship</span>
+                            <span
+                              className={`text-xs block ${
+                                entry.relationship ? "font-bold text-slate-900" : "font-medium text-slate-400"
                               }`}
-                          >
-                            {entry.nomineeName || "Not added"}
-                          </span>
+                            >
+                              {entry.relationship || "Not specified"}
+                            </span>
+                          </div>
+                          <div>
+                            <span className="text-[11px] text-slate-400 block mb-0.5">Mobile Number</span>
+                            <span className="text-xs font-bold text-slate-900 block">{displayPhone}</span>
+                          </div>
+                          <div>
+                            <span className="text-[11px] text-slate-400 block mb-0.5">Email</span>
+                            <span
+                              className={`text-xs block break-all ${
+                                entry.email ? "font-bold text-slate-900" : "font-medium text-slate-400"
+                              }`}
+                            >
+                              {entry.email || "Not added"}
+                            </span>
+                          </div>
+                          <div>
+                            <span className="text-[11px] text-slate-400 block mb-0.5">DOB / Age</span>
+                            <span
+                              className={`text-xs block ${
+                                entry.dob ? "font-bold text-slate-900" : "font-medium text-slate-400"
+                              }`}
+                            >
+                              {entry.dob
+                                ? (() => {
+                                    const age = Math.floor(
+                                      (Date.now() - new Date(entry.dob).getTime()) /
+                                        (365.25 * 24 * 3600 * 1000)
+                                    );
+                                    return age > 0 && age < 120 ? `${entry.dob} (${age} yrs)` : entry.dob;
+                                  })()
+                                : "Not added"}
+                            </span>
+                          </div>
+                          {roleKey === "CO_OWNER" && (
+                            <>
+                              <div>
+                                <span className="text-[11px] text-slate-400 block mb-0.5">PAN Card No.</span>
+                                <span
+                                  className={`text-xs block font-mono ${
+                                    entry.panNumber ? "font-bold text-slate-900" : "font-medium text-slate-400"
+                                  }`}
+                                >
+                                  {entry.panNumber || "Not added"}
+                                </span>
+                              </div>
+                              <div>
+                                <span className="text-[11px] text-slate-400 block mb-0.5">Aadhaar No.</span>
+                                <span
+                                  className={`text-xs block font-mono ${
+                                    entry.aadhaarNumber ? "font-bold text-slate-900" : "font-medium text-slate-400"
+                                  }`}
+                                >
+                                  {entry.aadhaarNumber || "Not added"}
+                                </span>
+                              </div>
+                              <div>
+                                <span className="text-[11px] text-slate-400 block mb-0.5">Profession</span>
+                                <span
+                                  className={`text-xs block ${
+                                    entry.profession ? "font-bold text-slate-900" : "font-medium text-slate-400"
+                                  }`}
+                                >
+                                  {entry.profession || "Not added"}
+                                </span>
+                              </div>
+                            </>
+                          )}
+                          <div className="sm:col-span-2 lg:col-span-3 pt-2 border-t border-slate-200/60 flex flex-wrap items-center gap-x-5 gap-y-1 text-xs">
+                            <span>
+                              <span className="text-slate-400">Status:</span>{" "}
+                              <strong className="text-[#2570E8]">{entry.residentialStatus || "Resident"}</strong>
+                            </span>
+                            <span>
+                              <span className="text-slate-400">Nationality:</span>{" "}
+                              <strong className="text-slate-800">{entry.nationality || "Indian"}</strong>
+                            </span>
+                            <span>
+                              <span className="text-slate-400">Mailing Address:</span>{" "}
+                              <strong className="text-slate-800">{resolvedAddress}</strong>
+                            </span>
+                          </div>
                         </div>
                       </div>
                     </div>
-                  </div>
-                ))}
+                  );
+                })}
               </div>
             </div>
           )}
@@ -2334,6 +2776,16 @@ export function CustomerProfileDetailView({
                   {formatCurrency(axioCostSheet.totalPlcAmount)}
                 </span>
               </div>
+              {axioCostSheet.referral && axioCostSheet.referralDiscountAmount > 0 && (
+                <div className="flex items-center justify-between text-emerald-700 gap-2">
+                  <span className="font-semibold truncate">
+                    Referral ({axioCostSheet.referral.code} · Flat {axioCostSheet.referral.referrerFlatNo})
+                  </span>
+                  <span className="font-bold whitespace-nowrap">
+                    - {formatCurrency(axioCostSheet.referralDiscountAmount)}
+                  </span>
+                </div>
+              )}
               <div className="flex items-center justify-between text-slate-600">
                 <span className="text-slate-500 font-semibold">Agreement Value</span>
                 <span className="font-bold text-[#3B8CFF]">
@@ -2540,113 +2992,270 @@ export function CustomerProfileDetailView({
           </div>
         </div>
 
-        {/* Edit Customer Details Modal */}
+        {/* Edit Customer Details Modal (Synced 1:1 with Leads Enquiry Form) */}
         {isEditingCustomer && (
           <div className="fixed inset-0 z-50 flex items-center justify-center p-3 sm:p-4 bg-slate-950/60 backdrop-blur-xs overflow-y-auto">
-            <div className="bg-white rounded-2xl p-4 sm:p-6 max-w-md w-full shadow-2xl border border-slate-200 animate-in zoom-in-95 max-h-[calc(100dvh-2rem)] overflow-y-auto">
-              <h3 className="text-base font-bold text-slate-900 mb-4">Edit Customer Details</h3>
+            <div className="bg-white rounded-2xl p-4 sm:p-6 max-w-lg w-full shadow-2xl border border-slate-200 animate-in zoom-in-95 max-h-[calc(100dvh-2rem)] overflow-y-auto">
+              <h3 className="text-base font-bold text-slate-900 mb-1 font-heading">Edit Customer Details</h3>
+              <p className="text-xs text-slate-500 mb-4">
+                Primary applicant KYC &amp; contact details synced with Leads Enquiry Form (street addresses stay in Billing Recipients).
+              </p>
               <form onSubmit={handleSaveCustomerDetails} className="space-y-3.5">
+                <div className="grid grid-cols-12 gap-2.5">
+                  <div className="col-span-4 sm:col-span-3">
+                    <label className="block text-[11px] font-bold text-slate-700 mb-1">Title</label>
+                    <select
+                      value={editSalutation}
+                      onChange={(e) => setEditSalutation(e.target.value)}
+                      className="w-full px-2.5 py-2 text-xs rounded-xl border border-slate-200 bg-slate-50 font-semibold"
+                    >
+                      <option value="Mr.">Mr.</option>
+                      <option value="Ms.">Ms.</option>
+                      <option value="Mrs.">Mrs.</option>
+                      <option value="M/s.">M/s.</option>
+                      <option value="Dr.">Dr.</option>
+                    </select>
+                  </div>
+                  <div className="col-span-8 sm:col-span-3">
+                    <label className="block text-[11px] font-bold text-slate-700 mb-1">First Name *</label>
+                    <input
+                      type="text"
+                      value={editFirstName}
+                      onChange={(e) => setEditFirstName(e.target.value)}
+                      className="w-full px-2.5 py-2 text-xs rounded-xl border border-slate-200"
+                      required
+                    />
+                  </div>
+                  <div className="col-span-6 sm:col-span-3">
+                    <label className="block text-[11px] font-bold text-slate-700 mb-1">Middle Name</label>
+                    <input
+                      type="text"
+                      value={editMiddleName}
+                      onChange={(e) => setEditMiddleName(e.target.value)}
+                      className="w-full px-2.5 py-2 text-xs rounded-xl border border-slate-200"
+                    />
+                  </div>
+                  <div className="col-span-6 sm:col-span-3">
+                    <label className="block text-[11px] font-bold text-slate-700 mb-1">Last Name</label>
+                    <input
+                      type="text"
+                      value={editLastName}
+                      onChange={(e) => setEditLastName(e.target.value)}
+                      className="w-full px-2.5 py-2 text-xs rounded-xl border border-slate-200"
+                    />
+                  </div>
+                </div>
+
+                <div className="grid grid-cols-12 gap-2.5">
+                  <div className="col-span-4 sm:col-span-3">
+                    <label className="block text-[11px] font-bold text-slate-700 mb-1">Relation</label>
+                    <select
+                      value={editRelationPrefix}
+                      onChange={(e) => setEditRelationPrefix(e.target.value)}
+                      className="w-full px-2.5 py-2 text-xs rounded-xl border border-slate-200 bg-slate-50 font-semibold"
+                    >
+                      <option value="S/o">S/o</option>
+                      <option value="D/o">D/o</option>
+                      <option value="W/o">W/o</option>
+                    </select>
+                  </div>
+                  <div className="col-span-8 sm:col-span-5">
+                    <label className="block text-[11px] font-bold text-slate-700 mb-1">
+                      Father / Spouse Name
+                    </label>
+                    <input
+                      type="text"
+                      placeholder="e.g. Mr. Rajesh Gupta"
+                      value={editRelationName}
+                      onChange={(e) => setEditRelationName(e.target.value)}
+                      className="w-full px-3 py-2 text-xs rounded-xl border border-slate-200"
+                    />
+                  </div>
+                  <div className="col-span-12 sm:col-span-4">
+                    <label className="block text-[11px] font-bold text-slate-700 mb-1">Nationality</label>
+                    <input
+                      type="text"
+                      placeholder="Indian"
+                      value={editNationality}
+                      onChange={(e) => setEditNationality(e.target.value)}
+                      className="w-full px-3 py-2 text-xs rounded-xl border border-slate-200"
+                    />
+                  </div>
+                </div>
+
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                  <div>
+                    <label className="block text-[11px] font-bold text-slate-700 mb-1">Profession</label>
+                    <input
+                      type="text"
+                      placeholder="e.g. Business, Salaried, Doctor"
+                      value={editProfession}
+                      onChange={(e) => setEditProfession(e.target.value)}
+                      className="w-full px-3 py-2 text-xs rounded-xl border border-slate-200"
+                    />
+                  </div>
+                  <div>
+                    <label className="block text-[11px] font-bold text-slate-700 mb-1">Residential Status</label>
+                    <select
+                      value={editResidentialStatus}
+                      onChange={(e) => setEditResidentialStatus(e.target.value)}
+                      className="w-full px-3 py-2 text-xs rounded-xl border border-slate-200 bg-slate-50 font-semibold"
+                    >
+                      <option value="Resident">Resident</option>
+                      <option value="Non-Resident (NRI)">Non-Resident (NRI)</option>
+                      <option value="Foreign National (OCI/PIO)">Foreign National (OCI/PIO)</option>
+                    </select>
+                  </div>
+                </div>
+
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                  <div>
+                    <label className="block text-[11px] font-bold text-slate-700 mb-1">Mobile Number *</label>
+                    <input
+                      type="text"
+                      value={editPhone}
+                      onChange={(e) => setEditPhone(e.target.value)}
+                      className="w-full px-3 py-2 text-xs rounded-xl border border-slate-200"
+                      required
+                    />
+                  </div>
+                  <div>
+                    <label className="block text-[11px] font-bold text-slate-700 mb-1">Email Address *</label>
+                    <input
+                      type="email"
+                      value={editEmail}
+                      onChange={(e) => setEditEmail(e.target.value)}
+                      className="w-full px-3 py-2 text-xs rounded-xl border border-slate-200"
+                      required
+                    />
+                  </div>
+                </div>
+
+                <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+                  <div>
+                    <label className="block text-[11px] font-bold text-slate-700 mb-1">PAN Card No.</label>
+                    <input
+                      type="text"
+                      maxLength={10}
+                      placeholder="ABCDE1234F"
+                      value={editPanNumber}
+                      onChange={(e) => setEditPanNumber(e.target.value.toUpperCase())}
+                      className="w-full px-3 py-2 text-xs font-mono uppercase rounded-xl border border-slate-200"
+                    />
+                  </div>
+                  <div>
+                    <label className="block text-[11px] font-bold text-slate-700 mb-1">Aadhaar No.</label>
+                    <input
+                      type="text"
+                      maxLength={14}
+                      placeholder="XXXX-XXXX-1234"
+                      value={editAadhaarNumber}
+                      onChange={(e) => setEditAadhaarNumber(e.target.value)}
+                      className="w-full px-3 py-2 text-xs font-mono rounded-xl border border-slate-200"
+                    />
+                  </div>
+                  <div>
+                    <label className="block text-[11px] font-bold text-slate-700 mb-1">Date of Birth</label>
+                    <input
+                      type="date"
+                      value={editDob}
+                      onChange={(e) => setEditDob(e.target.value)}
+                      className="w-full px-3 py-2 text-xs rounded-xl border border-slate-200"
+                    />
+                  </div>
+                </div>
+
+                <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+                  <div>
+                    <label className="block text-[11px] font-bold text-slate-700 mb-1">City</label>
+                    <input
+                      type="text"
+                      placeholder="Jaipur"
+                      value={editCity}
+                      onChange={(e) => setEditCity(e.target.value)}
+                      className="w-full px-3 py-2 text-xs rounded-xl border border-slate-200"
+                    />
+                  </div>
+                  <div>
+                    <label className="block text-[11px] font-bold text-slate-700 mb-1">State</label>
+                    <input
+                      type="text"
+                      placeholder="Rajasthan"
+                      value={editStateName}
+                      onChange={(e) => setEditStateName(e.target.value)}
+                      className="w-full px-3 py-2 text-xs rounded-xl border border-slate-200"
+                    />
+                  </div>
+                  <div>
+                    <label className="block text-[11px] font-bold text-slate-700 mb-1">PIN Code</label>
+                    <input
+                      type="text"
+                      maxLength={6}
+                      placeholder="302006"
+                      value={editPinCode}
+                      onChange={(e) => setEditPinCode(e.target.value.replace(/\D/g, ""))}
+                      className="w-full px-3 py-2 text-xs font-mono rounded-xl border border-slate-200"
+                    />
+                  </div>
+                </div>
+
                 <div>
-                  <label className="block text-xs font-bold text-slate-700 mb-1">Full Name</label>
+                  <label className="block text-[11px] font-bold text-slate-700 mb-1">
+                    Mailing / Correspondence Address (Synced with Billing Recipients)
+                  </label>
                   <input
                     type="text"
-                    value={editName}
-                    onChange={(e) => setEditName(e.target.value)}
-                    className="w-full px-3 py-2 text-xs rounded-xl border border-slate-200 focus:outline-none focus:ring-2 focus:ring-[#3B8CFF]"
-                    required
+                    placeholder="House / Flat No., Street, Landmark..."
+                    value={editCorrespondenceAddress}
+                    onChange={(e) => setEditCorrespondenceAddress(e.target.value)}
+                    className="w-full px-3 py-2 text-xs rounded-xl border border-slate-200"
                   />
                 </div>
-                <div>
-                  <label className="block text-xs font-bold text-slate-700 mb-1">Phone Number</label>
-                  <input
-                    type="text"
-                    value={editPhone}
-                    onChange={(e) => setEditPhone(e.target.value)}
-                    className="w-full px-3 py-2 text-xs rounded-xl border border-slate-200 focus:outline-none focus:ring-2 focus:ring-[#3B8CFF]"
-                    required
-                  />
+
+                <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 pt-2 border-t border-slate-100">
+                  <div>
+                    <label className="block text-[11px] font-bold text-slate-700 mb-1">Lead Source</label>
+                    <input
+                      type="text"
+                      placeholder="Website, Referral..."
+                      value={editLeadSource}
+                      onChange={(e) => setEditLeadSource(e.target.value)}
+                      className="w-full px-3 py-2 text-xs rounded-xl border border-slate-200"
+                    />
+                  </div>
+                  <div>
+                    <label className="block text-[11px] font-bold text-slate-700 mb-1">Sales Officer</label>
+                    <input
+                      type="text"
+                      placeholder="Rahul Verma"
+                      value={editSalesOfficer}
+                      onChange={(e) => setEditSalesOfficer(e.target.value)}
+                      className="w-full px-3 py-2 text-xs rounded-xl border border-slate-200"
+                    />
+                  </div>
+                  <div>
+                    <label className="block text-[11px] font-bold text-slate-700 mb-1">Lead Assignee</label>
+                    <input
+                      type="text"
+                      placeholder="Ananya Sharma"
+                      value={editLeadAssignee}
+                      onChange={(e) => setEditLeadAssignee(e.target.value)}
+                      className="w-full px-3 py-2 text-xs rounded-xl border border-slate-200"
+                    />
+                  </div>
                 </div>
-                <div>
-                  <label className="block text-xs font-bold text-slate-700 mb-1">Email Address</label>
-                  <input
-                    type="email"
-                    value={editEmail}
-                    onChange={(e) => setEditEmail(e.target.value)}
-                    className="w-full px-3 py-2 text-xs rounded-xl border border-slate-200 focus:outline-none focus:ring-2 focus:ring-[#3B8CFF]"
-                    required
-                  />
-                </div>
-                <div>
-                  <label className="block text-xs font-bold text-slate-700 mb-1">Secondary Contact</label>
-                  <input
-                    type="text"
-                    placeholder="e.g. +91 98765 43210"
-                    value={editSecondaryContact}
-                    onChange={(e) => setEditSecondaryContact(e.target.value)}
-                    className="w-full px-3 py-2 text-xs rounded-xl border border-slate-200 focus:outline-none focus:ring-2 focus:ring-[#3B8CFF]"
-                  />
-                </div>
-                <div>
-                  <label className="block text-xs font-bold text-slate-700 mb-1">Co-Owner Name</label>
-                  <input
-                    type="text"
-                    placeholder="e.g. Mrs. Priya Gupta"
-                    value={editCoOwnerName}
-                    onChange={(e) => setEditCoOwnerName(e.target.value)}
-                    className="w-full px-3 py-2 text-xs rounded-xl border border-slate-200 focus:outline-none focus:ring-2 focus:ring-[#3B8CFF]"
-                  />
-                </div>
-                <div>
-                  <label className="block text-xs font-bold text-slate-700 mb-1">Nominee Name</label>
-                  <input
-                    type="text"
-                    placeholder="e.g. Mr. Rohan Gupta"
-                    value={editNomineeName}
-                    onChange={(e) => setEditNomineeName(e.target.value)}
-                    className="w-full px-3 py-2 text-xs rounded-xl border border-slate-200 focus:outline-none focus:ring-2 focus:ring-[#3B8CFF]"
-                  />
-                </div>
-                <div>
-                  <label className="block text-xs font-bold text-slate-700 mb-1">Lead Source</label>
-                  <input
-                    type="text"
-                    placeholder="e.g. Website, Channel Partner, Referral, Google Ads"
-                    value={editLeadSource}
-                    onChange={(e) => setEditLeadSource(e.target.value)}
-                    className="w-full px-3 py-2 text-xs rounded-xl border border-slate-200 focus:outline-none focus:ring-2 focus:ring-[#3B8CFF]"
-                  />
-                </div>
-                <div>
-                  <label className="block text-xs font-bold text-slate-700 mb-1">Assigned Sales Officer</label>
-                  <input
-                    type="text"
-                    placeholder="e.g. Rahul Verma"
-                    value={editSalesOfficer}
-                    onChange={(e) => setEditSalesOfficer(e.target.value)}
-                    className="w-full px-3 py-2 text-xs rounded-xl border border-slate-200 focus:outline-none focus:ring-2 focus:ring-[#3B8CFF]"
-                  />
-                </div>
-                <div>
-                  <label className="block text-xs font-bold text-slate-700 mb-1">Lead Assignee</label>
-                  <input
-                    type="text"
-                    placeholder="e.g. Ananya Sharma"
-                    value={editLeadAssignee}
-                    onChange={(e) => setEditLeadAssignee(e.target.value)}
-                    className="w-full px-3 py-2 text-xs rounded-xl border border-slate-200 focus:outline-none focus:ring-2 focus:ring-[#3B8CFF]"
-                  />
-                </div>
+
                 <div className="flex items-center justify-end gap-2 pt-2">
                   <button
                     type="button"
                     onClick={() => setIsEditingCustomer(false)}
-                    className="px-4 py-2 text-xs font-semibold rounded-xl border border-slate-200 text-slate-600 hover:bg-slate-50"
+                    className="px-4 py-2 text-xs font-semibold rounded-xl border border-slate-200 text-slate-600 hover:bg-slate-50 cursor-pointer"
                   >
                     Cancel
                   </button>
                   <button
                     type="submit"
-                    className="px-4 py-2 text-xs font-bold rounded-xl bg-[#3B8CFF] hover:bg-[#2570E8] text-white"
+                    className="px-4 py-2 text-xs font-bold rounded-xl bg-[#3B8CFF] hover:bg-[#2570E8] text-white cursor-pointer"
                   >
                     Save Changes
                   </button>
@@ -2656,24 +3265,48 @@ export function CustomerProfileDetailView({
           </div>
         )}
 
-        {/* Add / Edit Co-Owner, Secondary Contact & Nominee Modal */}
+        {/* Add / Edit Co-Owner, Secondary Contact & Nominee Modal (Role-Based, Zero Clash) */}
         {isCoOwnerModalOpen && (
           <div className="fixed inset-0 z-50 flex items-center justify-center p-3 sm:p-4 bg-slate-950/60 backdrop-blur-xs overflow-y-auto">
-            <div className="bg-white rounded-2xl p-4 sm:p-6 max-w-md w-full shadow-2xl border border-slate-200 animate-in zoom-in-95 max-h-[calc(100dvh-2rem)] overflow-y-auto">
-              <h3 className="text-base font-bold text-slate-900 mb-1">
-                {editingCoOwnerId ? "Edit Co-Owner & Nominee" : "Add Co-Owner, Secondary & Nominee"}
+            <div className="bg-white rounded-2xl p-4 sm:p-6 max-w-lg w-full shadow-2xl border border-slate-200 animate-in zoom-in-95 max-h-[calc(100dvh-2rem)] overflow-y-auto">
+              <h3 className="text-base font-bold text-slate-900 mb-1 font-heading">
+                {editingCoOwnerId ? "Edit Co-Owner / Nominee" : "Add Co-Owner, Nominee or Secondary Contact"}
               </h3>
               <p className="text-xs text-slate-500 mb-4">
-                Add joint owner, alternate contact, or nominee details for {customer.name}.
+                Select role to capture clean, non-clashing details for {customer.name}.
               </p>
               <form onSubmit={handleSaveCoOwnerEntry} className="space-y-3.5">
+                {/* Role Selector Pills */}
+                <div className="grid grid-cols-3 gap-1.5">
+                  {(
+                    [
+                      { key: "CO_OWNER", label: "Co-Owner" },
+                      { key: "NOMINEE", label: "Nominee" },
+                      { key: "SECONDARY_CONTACT", label: "Secondary" },
+                    ] as const
+                  ).map((r) => (
+                    <button
+                      key={r.key}
+                      type="button"
+                      onClick={() => setModalCoRole(r.key)}
+                      className={`py-2 px-2.5 rounded-xl text-xs font-bold border transition cursor-pointer ${
+                        modalCoRole === r.key
+                          ? "bg-[#3B8CFF] text-white border-[#3B8CFF] shadow-xs"
+                          : "bg-slate-50 text-slate-600 border-slate-200 hover:bg-slate-100"
+                      }`}
+                    >
+                      {r.label}
+                    </button>
+                  ))}
+                </div>
+
                 {/* Passport Photo Upload in Modal */}
                 <div className="flex items-center gap-3.5">
-                  <label className="block w-[68px] h-[86px] rounded-xl border border-dashed border-slate-300 bg-slate-50 hover:border-emerald-500 overflow-hidden cursor-pointer transition flex-shrink-0">
+                  <label className="block w-[68px] h-[86px] rounded-xl border border-dashed border-slate-300 bg-slate-50 hover:border-[#3B8CFF] overflow-hidden cursor-pointer transition flex-shrink-0">
                     {modalCoOwnerPhoto ? (
                       <img
                         src={modalCoOwnerPhoto}
-                        alt="Co-Owner Preview"
+                        alt="Preview"
                         className="w-full h-full object-cover"
                       />
                     ) : (
@@ -2702,7 +3335,7 @@ export function CustomerProfileDetailView({
                   <div className="space-y-1">
                     <p className="text-xs font-bold text-slate-800">Passport Size Photo</p>
                     <p className="text-[11px] text-slate-400">
-                      Click the frame to upload (auto-fitted to 35×45mm portrait).
+                      Click frame to upload (auto-fitted to 35×45mm portrait).
                     </p>
                     {modalCoOwnerPhoto && (
                       <button
@@ -2716,36 +3349,220 @@ export function CustomerProfileDetailView({
                   </div>
                 </div>
 
-                <div>
-                  <label className="block text-xs font-bold text-slate-700 mb-1">Co-Owner Name</label>
-                  <input
-                    type="text"
-                    placeholder="e.g. Mrs. Priya Gupta"
-                    value={modalCoOwnerName}
-                    onChange={(e) => setModalCoOwnerName(e.target.value)}
-                    className="w-full px-3 py-2 text-xs rounded-xl border border-slate-200 focus:outline-none focus:ring-2 focus:ring-emerald-500"
-                  />
+                <div className="grid grid-cols-12 gap-2.5">
+                  <div className="col-span-4 sm:col-span-3">
+                    <label className="block text-[11px] font-bold text-slate-700 mb-1">Title</label>
+                    <select
+                      value={modalCoSalutation}
+                      onChange={(e) => setModalCoSalutation(e.target.value)}
+                      className="w-full px-2.5 py-2 text-xs rounded-xl border border-slate-200 bg-slate-50 font-semibold"
+                    >
+                      <option value="Mr.">Mr.</option>
+                      <option value="Ms.">Ms.</option>
+                      <option value="Mrs.">Mrs.</option>
+                      <option value="M/s.">M/s.</option>
+                      <option value="Dr.">Dr.</option>
+                    </select>
+                  </div>
+                  <div className="col-span-8 sm:col-span-5">
+                    <label className="block text-[11px] font-bold text-slate-700 mb-1">First Name *</label>
+                    <input
+                      type="text"
+                      placeholder="e.g. Priya"
+                      value={modalCoFirstName}
+                      onChange={(e) => setModalCoFirstName(e.target.value)}
+                      className="w-full px-3 py-2 text-xs rounded-xl border border-slate-200"
+                      required
+                    />
+                  </div>
+                  <div className="col-span-12 sm:col-span-4">
+                    <label className="block text-[11px] font-bold text-slate-700 mb-1">Last Name</label>
+                    <input
+                      type="text"
+                      placeholder="e.g. Gupta"
+                      value={modalCoLastName}
+                      onChange={(e) => setModalCoLastName(e.target.value)}
+                      className="w-full px-3 py-2 text-xs rounded-xl border border-slate-200"
+                    />
+                  </div>
                 </div>
-                <div>
-                  <label className="block text-xs font-bold text-slate-700 mb-1">Secondary Contact</label>
-                  <input
-                    type="text"
-                    placeholder="e.g. +91 98765 43210"
-                    value={modalSecondaryContact}
-                    onChange={(e) => setModalSecondaryContact(e.target.value)}
-                    className="w-full px-3 py-2 text-xs rounded-xl border border-slate-200 focus:outline-none focus:ring-2 focus:ring-emerald-500"
-                  />
+
+                <div className="grid grid-cols-12 gap-2.5">
+                  <div className="col-span-4 sm:col-span-3">
+                    <label className="block text-[11px] font-bold text-slate-700 mb-1">Relation</label>
+                    <select
+                      value={modalCoRelationPrefix}
+                      onChange={(e) => setModalCoRelationPrefix(e.target.value)}
+                      className="w-full px-2.5 py-2 text-xs rounded-xl border border-slate-200 bg-slate-50 font-semibold"
+                    >
+                      <option value="S/o">S/o</option>
+                      <option value="D/o">D/o</option>
+                      <option value="W/o">W/o</option>
+                    </select>
+                  </div>
+                  <div className="col-span-8 sm:col-span-5">
+                    <label className="block text-[11px] font-bold text-slate-700 mb-1">
+                      Father / Spouse Name
+                    </label>
+                    <input
+                      type="text"
+                      placeholder="e.g. Mr. Rajesh Gupta"
+                      value={modalCoRelationName}
+                      onChange={(e) => setModalCoRelationName(e.target.value)}
+                      className="w-full px-3 py-2 text-xs rounded-xl border border-slate-200"
+                    />
+                  </div>
+                  <div className="col-span-12 sm:col-span-4">
+                    <label className="block text-[11px] font-bold text-slate-700 mb-1">Date of Birth</label>
+                    <input
+                      type="date"
+                      value={modalCoDob}
+                      onChange={(e) => setModalCoDob(e.target.value)}
+                      className="w-full px-3 py-2 text-xs rounded-xl border border-slate-200"
+                    />
+                  </div>
                 </div>
-                <div>
-                  <label className="block text-xs font-bold text-slate-700 mb-1">Nominee Name</label>
-                  <input
-                    type="text"
-                    placeholder="e.g. Mr. Rohan Gupta"
-                    value={modalNomineeName}
-                    onChange={(e) => setModalNomineeName(e.target.value)}
-                    className="w-full px-3 py-2 text-xs rounded-xl border border-slate-200 focus:outline-none focus:ring-2 focus:ring-emerald-500"
-                  />
+
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                  <div>
+                    <label className="block text-[11px] font-bold text-slate-700 mb-1">Relationship</label>
+                    <select
+                      value={modalCoRelationship}
+                      onChange={(e) => setModalCoRelationship(e.target.value)}
+                      className="w-full px-3 py-2 text-xs rounded-xl border border-slate-200 bg-slate-50 font-semibold"
+                    >
+                      <option value="Spouse">Spouse</option>
+                      <option value="Father">Father</option>
+                      <option value="Mother">Mother</option>
+                      <option value="Son">Son</option>
+                      <option value="Daughter">Daughter</option>
+                      <option value="Sibling">Sibling</option>
+                      <option value="Business Partner">Business Partner</option>
+                      <option value="Other">Other</option>
+                    </select>
+                  </div>
+                  <div>
+                    <label className="block text-[11px] font-bold text-slate-700 mb-1">Mobile Number *</label>
+                    <input
+                      type="text"
+                      placeholder="e.g. +91 98765 43210"
+                      value={modalCoPhone}
+                      onChange={(e) => setModalCoPhone(e.target.value)}
+                      className="w-full px-3 py-2 text-xs rounded-xl border border-slate-200"
+                      required
+                    />
+                  </div>
                 </div>
+
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                  <div>
+                    <label className="block text-[11px] font-bold text-slate-700 mb-1">Email (Optional)</label>
+                    <input
+                      type="email"
+                      placeholder="e.g. priya@email.com"
+                      value={modalCoEmail}
+                      onChange={(e) => setModalCoEmail(e.target.value)}
+                      className="w-full px-3 py-2 text-xs rounded-xl border border-slate-200"
+                    />
+                  </div>
+                  <div>
+                    <label className="block text-[11px] font-bold text-slate-700 mb-1">Nationality</label>
+                    <input
+                      type="text"
+                      placeholder="Indian"
+                      value={modalCoNationality}
+                      onChange={(e) => setModalCoNationality(e.target.value)}
+                      className="w-full px-3 py-2 text-xs rounded-xl border border-slate-200"
+                    />
+                  </div>
+                </div>
+
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                  <div>
+                    <label className="block text-[11px] font-bold text-slate-700 mb-1">Profession</label>
+                    <input
+                      type="text"
+                      placeholder="e.g. Business, Salaried"
+                      value={modalCoProfession}
+                      onChange={(e) => setModalCoProfession(e.target.value)}
+                      className="w-full px-3 py-2 text-xs rounded-xl border border-slate-200"
+                    />
+                  </div>
+                  <div>
+                    <label className="block text-[11px] font-bold text-slate-700 mb-1">Residential Status</label>
+                    <select
+                      value={modalCoResidentialStatus}
+                      onChange={(e) => setModalCoResidentialStatus(e.target.value)}
+                      className="w-full px-3 py-2 text-xs rounded-xl border border-slate-200 bg-slate-50 font-semibold"
+                    >
+                      <option value="Resident">Resident</option>
+                      <option value="Non-Resident (NRI)">Non-Resident (NRI)</option>
+                      <option value="Foreign National (OCI/PIO)">Foreign National (OCI/PIO)</option>
+                    </select>
+                  </div>
+                </div>
+
+                {modalCoRole === "CO_OWNER" && (
+                  <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+                    <div>
+                      <label className="block text-[11px] font-bold text-slate-700 mb-1">PAN Card No.</label>
+                      <input
+                        type="text"
+                        maxLength={10}
+                        placeholder="ABCDE1234F"
+                        value={modalCoPan}
+                        onChange={(e) => setModalCoPan(e.target.value.toUpperCase())}
+                        className="w-full px-3 py-2 text-xs font-mono uppercase rounded-xl border border-slate-200"
+                      />
+                    </div>
+                    <div>
+                      <label className="block text-[11px] font-bold text-slate-700 mb-1">Aadhaar No.</label>
+                      <input
+                        type="text"
+                        maxLength={14}
+                        placeholder="XXXX-XXXX-1234"
+                        value={modalCoAadhaar}
+                        onChange={(e) => setModalCoAadhaar(e.target.value)}
+                        className="w-full px-3 py-2 text-xs font-mono rounded-xl border border-slate-200"
+                      />
+                    </div>
+                    <div>
+                      <label className="block text-[11px] font-bold text-slate-700 mb-1">
+                        Ownership Share (%)
+                      </label>
+                      <input
+                        type="number"
+                        min={1}
+                        max={99}
+                        placeholder="50"
+                        value={modalCoOwnership}
+                        onChange={(e) => setModalCoOwnership(e.target.value)}
+                        className="w-full px-3 py-2 text-xs font-mono rounded-xl border border-slate-200"
+                      />
+                    </div>
+                  </div>
+                )}
+
+                <div className="space-y-2 pt-1">
+                  <label className="inline-flex items-center gap-2 text-xs font-semibold text-slate-700 cursor-pointer">
+                    <input
+                      type="checkbox"
+                      checked={modalCoSameAddress}
+                      onChange={(e) => setModalCoSameAddress(e.target.checked)}
+                    />
+                    <span>Same Address as Primary Applicant</span>
+                  </label>
+                  {!modalCoSameAddress && (
+                    <input
+                      type="text"
+                      placeholder="Enter correspondence address..."
+                      value={modalCoAddress}
+                      onChange={(e) => setModalCoAddress(e.target.value)}
+                      className="w-full px-3 py-2 text-xs rounded-xl border border-slate-200"
+                    />
+                  )}
+                </div>
+
                 <div className="flex items-center justify-end gap-2 pt-2">
                   <button
                     type="button"
@@ -2759,12 +3576,8 @@ export function CustomerProfileDetailView({
                   </button>
                   <button
                     type="submit"
-                    disabled={
-                      !modalCoOwnerName.trim() &&
-                      !modalSecondaryContact.trim() &&
-                      !modalNomineeName.trim()
-                    }
-                    className="px-4 py-2 text-xs font-bold rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed"
+                    disabled={!modalCoFirstName.trim() && !modalCoPhone.trim()}
+                    className="px-4 py-2 text-xs font-bold rounded-xl bg-[#3B8CFF] hover:bg-[#2570E8] text-white cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed"
                   >
                     {editingCoOwnerId ? "Save Changes" : "Add Entry"}
                   </button>
@@ -3332,6 +4145,7 @@ export function CustomerProfileDetailView({
           onClose={() => setIsCostSheetModalOpen(false)}
           customerName={customer.name}
           initialUnitNumber={axioCostSheet.unit.unitNumber}
+          initialReferral={axioCostSheet.referral}
           onApplyCostSheet={handleApplyAxioCostSheet}
         />
       </div>

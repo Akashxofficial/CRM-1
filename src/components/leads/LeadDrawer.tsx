@@ -183,7 +183,6 @@ export function LeadDrawer({ lead, onClose, availableUnits }: Props) {
         {lead.status !== "BOOKED" && (
           <div className="p-4 bg-emerald-500/10 border-b border-emerald-500/20 flex items-center justify-between">
             <div className="flex items-center gap-2 text-xs text-emerald-600 dark:text-emerald-400">
-              <Sparkles className="w-4 h-4" />
               <span>Ready to lock the sale? Convert this lead into a confirmed booking.</span>
             </div>
             <Link

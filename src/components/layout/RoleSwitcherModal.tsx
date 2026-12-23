@@ -93,7 +93,6 @@ export function RoleSwitcherModal({ currentRole, currentName, isOpen, onClose }:
         <div className="p-4 sm:p-6 bg-gradient-to-r from-[#1A57BD] to-[#3B8CFF] text-white">
           <div className="flex items-center justify-between">
             <div className="flex items-center gap-2">
-              <Sparkles className="w-5 h-5 text-amber-300" />
               <h2 className="text-lg font-bold font-heading">
                 Switch Persona / Stakeholder Role
               </h2>
