@@ -1,6 +1,6 @@
 "use client";
 
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import {
   X,
   Building2,
@@ -11,6 +11,8 @@ import {
   ArrowRight,
   Tag,
   Gift,
+  BookmarkCheck,
+  AlertTriangle,
 } from "lucide-react";
 import { formatCurrency } from "@/lib/utils";
 import {
@@ -26,12 +28,20 @@ import {
   getAxioUnitsForFloor,
 } from "@/lib/axio-area-statement";
 import { URBANGAON_AXIO_CLP_STAGES } from "@/lib/axio-clp-plan";
-import { normalizeAxioUnitNumber, readInventorySyncMap } from "@/lib/inventory-sync";
+import {
+  InventoryUnitSyncRecord,
+  normalizeAxioUnitNumber,
+  readInventorySyncMap,
+  subscribeInventorySync,
+  writeInventoryUnitSync,
+} from "@/lib/inventory-sync";
 
 interface Props {
   isOpen: boolean;
   onClose: () => void;
+  customerId?: string;
   customerName: string;
+  customerPhone?: string;
   initialUnitNumber?: string;
   initialReferral?: AxioReferralScheme | null;
   onApplyCostSheet: (breakdown: AxioCostSheetBreakdown) => void;
@@ -40,7 +50,9 @@ interface Props {
 export function AxioCostSheetModal({
   isOpen,
   onClose,
+  customerId,
   customerName,
+  customerPhone,
   initialUnitNumber = "0101",
   initialReferral = null,
   onApplyCostSheet,
@@ -51,10 +63,62 @@ export function AxioCostSheetModal({
   );
 
   const [selectedFloor, setSelectedFloor] = useState<number>(initialUnit.floor);
-  const [categoryFilter, setCategoryFilter] = useState<"ALL" | AxioUnitCategory>("ALL");
+  const [categoryFilter, setCategoryFilter] = useState<"ALL" | AxioUnitCategory | "BOOKED">("ALL");
+  const [statusFilter, setStatusFilter] = useState<"ALL" | "AVAILABLE" | "BOOKED_CURRENT" | "BOOKED_OTHER" | "HELD">("ALL");
   const [selectedUnit, setSelectedUnit] = useState<AxioUnitSpec>(initialUnit);
   const [showFloorBands, setShowFloorBands] = useState(false);
   const [mobileTab, setMobileTab] = useState<"selector" | "costsheet">("selector");
+  const [inventorySyncMap, setInventorySyncMap] = useState<Record<string, InventoryUnitSyncRecord>>({});
+  const [otherBuyerNameInput, setOtherBuyerNameInput] = useState<string>("");
+
+  const customerShortName = useMemo(() => {
+    const cleaned = (customerName || "")
+      .replace(/^(mr\.?|mrs\.?|ms\.?|m\/s\.?|dr\.?)\s+/i, "")
+      .trim();
+    const first = cleaned.split(/\s+/)[0] || customerName || "Customer";
+    return first.charAt(0).toUpperCase() + first.slice(1);
+  }, [customerName]);
+
+  useEffect(() => {
+    if (!isOpen) return;
+    const refresh = () => setInventorySyncMap(readInventorySyncMap());
+    refresh();
+    return subscribeInventorySync(refresh);
+  }, [isOpen]);
+
+  const isOwnedByCurrentCustomer = (rec?: InventoryUnitSyncRecord): boolean => {
+    if (!rec) return false;
+    if (customerId && rec.customerId && rec.customerId === customerId) return true;
+    if (
+      rec.customerName &&
+      customerName &&
+      rec.customerName.trim().toLowerCase() === customerName.trim().toLowerCase()
+    ) {
+      return true;
+    }
+    return false;
+  };
+
+  type UnitBookingVisualState = "AVAILABLE" | "BOOKED_CURRENT" | "BOOKED_OTHER" | "HELD";
+
+  const getUnitBookingState = (
+    unitNumber: string
+  ): { state: UnitBookingVisualState; record?: InventoryUnitSyncRecord } => {
+    const rec = inventorySyncMap[unitNumber];
+    if (!rec || rec.status === "AVAILABLE" || rec.status === "BLOCKED") {
+      return { state: "AVAILABLE", record: rec };
+    }
+    if (rec.status === "HELD") {
+      return { state: "HELD", record: rec };
+    }
+    if (rec.status === "BOOKED" || rec.status === "SOLD") {
+      return {
+        state: isOwnedByCurrentCustomer(rec) ? "BOOKED_CURRENT" : "BOOKED_OTHER",
+        record: rec,
+      };
+    }
+    return { state: "AVAILABLE", record: rec };
+  };
 
   // Customer Referral Scheme state
   const [appliedReferral, setAppliedReferral] = useState<AxioReferralScheme | null>(initialReferral);
@@ -69,16 +133,111 @@ export function AxioCostSheetModal({
   );
   const [refError, setRefError] = useState<string>("");
 
+  const allFloorUnits = useMemo(() => getAxioUnitsForFloor(selectedFloor), [selectedFloor]);
+
+  const floorBookedCount = useMemo(
+    () =>
+      allFloorUnits.filter((u) => {
+        const st = inventorySyncMap[u.unitNumber]?.status;
+        return st === "BOOKED" || st === "SOLD";
+      }).length,
+    [allFloorUnits, inventorySyncMap]
+  );
+
+  const bookedFloorsSummary = useMemo(() => {
+    const map: Record<number, { current: number; other: number }> = {};
+    Object.values(inventorySyncMap).forEach((rec) => {
+      if (rec.status !== "BOOKED" && rec.status !== "SOLD") return;
+      const spec = getAxioUnitByNumber(rec.unitNumber);
+      if (!spec) return;
+      if (!map[spec.floor]) map[spec.floor] = { current: 0, other: 0 };
+      if (isOwnedByCurrentCustomer(rec)) map[spec.floor].current += 1;
+      else map[spec.floor].other += 1;
+    });
+    return map;
+  }, [inventorySyncMap, customerId, customerName]);
+
   const floorUnits = useMemo(() => {
-    const all = getAxioUnitsForFloor(selectedFloor);
-    if (categoryFilter === "ALL") return all;
-    return all.filter((u) => u.category === categoryFilter);
-  }, [selectedFloor, categoryFilter]);
+    let list = allFloorUnits;
+    if (categoryFilter === "BOOKED") {
+      list = list.filter((u) => {
+        const st = inventorySyncMap[u.unitNumber]?.status;
+        return st === "BOOKED" || st === "SOLD";
+      });
+    } else if (categoryFilter !== "ALL") {
+      list = list.filter((u) => u.category === categoryFilter);
+    }
+
+    if (statusFilter !== "ALL") {
+      list = list.filter((u) => getUnitBookingState(u.unitNumber).state === statusFilter);
+    }
+    return list;
+  }, [allFloorUnits, categoryFilter, statusFilter, inventorySyncMap, customerId, customerName]);
 
   const breakdown = useMemo(
     () => calculateAxioCostSheet(selectedUnit, appliedReferral),
     [selectedUnit, appliedReferral]
   );
+
+  const selectedBookingInfo = useMemo(
+    () => getUnitBookingState(selectedUnit.unitNumber),
+    [selectedUnit.unitNumber, inventorySyncMap, customerId, customerName]
+  );
+
+  useEffect(() => {
+    if (selectedBookingInfo.state === "BOOKED_OTHER") {
+      setOtherBuyerNameInput(selectedBookingInfo.record?.customerName || "");
+    } else {
+      setOtherBuyerNameInput("");
+    }
+  }, [selectedUnit.unitNumber, selectedBookingInfo.state, selectedBookingInfo.record?.customerName]);
+
+  const handleSetUnitStatus = (
+    targetState: UnitBookingVisualState,
+    customOtherBuyerName?: string
+  ) => {
+    if (targetState === "AVAILABLE") {
+      writeInventoryUnitSync({
+        unitNumber: selectedUnit.unitNumber,
+        status: "AVAILABLE",
+      });
+    } else if (targetState === "BOOKED_CURRENT") {
+      writeInventoryUnitSync({
+        unitNumber: selectedUnit.unitNumber,
+        status: "BOOKED",
+        customerId,
+        customerName,
+        customerPhone,
+        agreementValue: breakdown.agreementValue,
+        grandTotal: breakdown.grandTotal,
+      });
+    } else if (targetState === "BOOKED_OTHER") {
+      const buyerName =
+        (customOtherBuyerName ?? otherBuyerNameInput).trim() ||
+        (selectedBookingInfo.state === "BOOKED_OTHER" && selectedBookingInfo.record?.customerName) ||
+        "Other Customer";
+      writeInventoryUnitSync({
+        unitNumber: selectedUnit.unitNumber,
+        status: "BOOKED",
+        customerId: `other:${selectedUnit.unitNumber}`,
+        customerName: buyerName,
+        agreementValue: breakdown.agreementValue,
+        grandTotal: breakdown.grandTotal,
+      });
+    } else if (targetState === "HELD") {
+      writeInventoryUnitSync({
+        unitNumber: selectedUnit.unitNumber,
+        status: "HELD",
+        customerId,
+        customerName,
+        customerPhone,
+        heldByName: customerName,
+        agreementValue: breakdown.agreementValue,
+        grandTotal: breakdown.grandTotal,
+      });
+    }
+    setInventorySyncMap(readInventorySyncMap());
+  };
 
   // Live lookup of referrer flat details from Area Statement + Inventory Sync
   const referrerFlatLookup = useMemo(() => {
@@ -643,43 +802,73 @@ export function AxioCostSheetModal({
               </div>
 
               <div className="flex flex-wrap gap-1.5 sm:gap-1">
-                {AXIO_FLOORS.map((f) => (
-                  <button
-                    key={f}
-                    type="button"
-                    onClick={() => handleFloorChange(f)}
-                    className={`min-w-[34px] h-8 sm:min-w-0 sm:w-7 sm:h-7 rounded-lg text-xs font-bold border transition cursor-pointer ${selectedFloor === f
-                      ? "bg-[#3B8CFF] text-white border-[#3B8CFF] shadow-xs"
-                      : "bg-white text-slate-600 border-slate-200 hover:bg-[#F0F6FF] hover:text-[#2570E8]"
-                      }`}
-                  >
-                    {f}
-                  </button>
-                ))}
+                {AXIO_FLOORS.map((f) => {
+                  const floorBooking = bookedFloorsSummary[f];
+                  return (
+                    <button
+                      key={f}
+                      type="button"
+                      onClick={() => handleFloorChange(f)}
+                      className={`relative min-w-[34px] h-8 sm:min-w-0 sm:w-7 sm:h-7 rounded-lg text-xs font-bold border transition cursor-pointer ${selectedFloor === f
+                        ? "bg-[#3B8CFF] text-white border-[#3B8CFF] shadow-xs"
+                        : floorBooking?.current
+                        ? "bg-emerald-50 text-emerald-800 border-emerald-300 hover:bg-emerald-100"
+                        : "bg-white text-slate-600 border-slate-200 hover:bg-[#F0F6FF] hover:text-[#2570E8]"
+                        }`}
+                    >
+                      {f}
+                      {floorBooking && (
+                        <span
+                          className={`absolute -top-0.5 -right-0.5 w-2 h-2 rounded-full ring-1 ring-white ${
+                            floorBooking.current ? "bg-emerald-500" : "bg-rose-500"
+                          }`}
+                          title={
+                            floorBooking.current
+                              ? `${floorBooking.current} booked for ${customerName}`
+                              : `${floorBooking.other} booked by other customer(s)`
+                          }
+                        />
+                      )}
+                    </button>
+                  );
+                })}
               </div>
             </div>
 
-            {/* Category Filter */}
+            {/* Category & Status Filter Tabs */}
             <div className="flex items-center gap-1.5 flex-shrink-0 overflow-x-auto pb-0.5">
               {(
                 [
                   { key: "ALL", label: "All Units" },
-                  { key: "1BHK", label: "1BHK (Avalon / Iolite)" },
-                  { key: "STUDIO", label: "Studio (Xena)" },
+                  { key: "1BHK", label: "1BHK" },
+                  { key: "STUDIO", label: "Studio" },
+                  {
+                    key: "BOOKED",
+                    label: `Booked${floorBookedCount > 0 ? ` (${floorBookedCount})` : ""}`,
+                  },
                 ] as const
-              ).map((tab) => (
-                <button
-                  key={tab.key}
-                  type="button"
-                  onClick={() => setCategoryFilter(tab.key)}
-                  className={`px-3 sm:px-2.5 py-1.5 sm:py-1 rounded-lg text-[11px] font-bold border transition cursor-pointer whitespace-nowrap flex-shrink-0 ${categoryFilter === tab.key
-                    ? "bg-[#3B8CFF] text-white border-[#3B8CFF]"
-                    : "bg-white text-slate-600 border-slate-200 hover:bg-[#F0F6FF]"
+              ).map((tab) => {
+                const isBookedTab = tab.key === "BOOKED";
+                const isActive = categoryFilter === tab.key;
+                return (
+                  <button
+                    key={tab.key}
+                    type="button"
+                    onClick={() => setCategoryFilter(tab.key)}
+                    className={`px-3 sm:px-2.5 py-1.5 sm:py-1 rounded-lg text-[11px] font-bold border transition cursor-pointer whitespace-nowrap flex-shrink-0 ${
+                      isActive
+                        ? isBookedTab
+                          ? "bg-emerald-600 text-white border-emerald-600"
+                          : "bg-[#3B8CFF] text-white border-[#3B8CFF]"
+                        : isBookedTab
+                        ? "bg-emerald-50 text-emerald-700 border-emerald-200 hover:bg-emerald-100"
+                        : "bg-white text-slate-600 border-slate-200 hover:bg-[#F0F6FF]"
                     }`}
-                >
-                  {tab.label}
-                </button>
-              ))}
+                  >
+                    {tab.label}
+                  </button>
+                );
+              })}
             </div>
 
             {/* Unit Grid — stretches to fill full left-panel height */}
@@ -693,56 +882,214 @@ export function AxioCostSheetModal({
                   Tap a unit to view cost sheet
                 </span>
               </div>
-              <div className="grid grid-cols-2 gap-2 flex-1 min-h-0 overflow-y-auto pr-1 content-start pb-2">
-                {floorUnits.map((u) => {
-                  const isSelected = selectedUnit.unitNumber === u.unitNumber;
-                  const preview = calculateAxioCostSheet(u);
+
+              {/* Clickable Status Filter & Color Legend */}
+              <div className="flex flex-wrap items-center gap-1.5 text-[10px] font-semibold flex-shrink-0">
+                {(
+                  [
+                    {
+                      key: "AVAILABLE",
+                      label: "Available",
+                      dot: "bg-white border border-slate-400",
+                      activeClass: "bg-slate-800 text-white border-slate-800",
+                      idleClass: "bg-white text-slate-600 border-slate-200 hover:border-slate-300",
+                    },
+                    {
+                      key: "BOOKED_CURRENT",
+                      label: `Booked (${customerShortName})`,
+                      dot: "bg-emerald-500",
+                      activeClass: "bg-emerald-600 text-white border-emerald-600",
+                      idleClass: "bg-emerald-50/70 text-emerald-700 border-emerald-200 hover:bg-emerald-100",
+                    },
+                    {
+                      key: "BOOKED_OTHER",
+                      label: "Booked (Other)",
+                      dot: "bg-rose-500",
+                      activeClass: "bg-rose-600 text-white border-rose-600",
+                      idleClass: "bg-rose-50/70 text-rose-700 border-rose-200 hover:bg-rose-100",
+                    },
+                    {
+                      key: "HELD",
+                      label: "Hold",
+                      dot: "bg-amber-400",
+                      activeClass: "bg-amber-500 text-white border-amber-500",
+                      idleClass: "bg-amber-50/70 text-amber-700 border-amber-200 hover:bg-amber-100",
+                    },
+                  ] as const
+                ).map((item) => {
+                  const active = statusFilter === item.key;
                   return (
                     <button
-                      key={u.unitNumber}
+                      key={item.key}
                       type="button"
-                      onClick={() => {
-                        setSelectedUnit(u);
-                        if (typeof window !== "undefined" && window.innerWidth < 1024) {
-                          setMobileTab("costsheet");
-                        }
-                      }}
-                      className={`p-2.5 rounded-xl border text-left transition cursor-pointer min-w-0 ${isSelected
-                        ? "bg-[#F0F6FF] border-[#3B8CFF] ring-2 ring-[#3B8CFF]/20"
-                        : "bg-white border-slate-200 hover:border-blue-300"
-                        }`}
+                      onClick={() =>
+                        setStatusFilter((prev) => (prev === item.key ? "ALL" : item.key))
+                      }
+                      className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-full border transition cursor-pointer ${
+                        active ? item.activeClass : item.idleClass
+                      }`}
                     >
-                      <div className="flex items-center justify-between gap-1">
-                        <span className="text-xs font-bold text-slate-900">
-                          {u.unitNumber}
-                        </span>
-                        <span
-                          className={`text-[9px] font-bold px-1.5 py-0.5 rounded-full ${u.category === "1BHK"
-                            ? "bg-blue-50 text-[#2570E8]"
-                            : "bg-sky-50 text-sky-700"
-                            }`}
-                        >
-                          {u.category}
-                        </span>
-                      </div>
-                      <div className="text-[11px] font-semibold text-slate-600 truncate mt-0.5">
-                        {u.unitName} · {u.unitType}
-                      </div>
-                      <div className="flex items-center justify-between gap-1 mt-1.5 pt-1.5 border-t border-slate-100 text-[10px]">
-                        <span className="text-slate-500">SBUA {u.sbuaSqft} ft²</span>
-                        <span className="font-bold text-[#2570E8]">
-                          {formatCurrency(preview.agreementValue)}
-                        </span>
-                      </div>
-                      {u.isCornerPlc && (
-                        <span className="inline-block mt-1 text-[9px] font-bold px-1.5 py-0.5 rounded bg-blue-50 text-[#2570E8] border border-blue-200">
-                          Corner PLC +2.5%
-                        </span>
-                      )}
+                      <span
+                        className={`w-2 h-2 rounded-full ${active ? "bg-white" : item.dot}`}
+                      />
+                      <span>{item.label}</span>
                     </button>
                   );
                 })}
+                {statusFilter !== "ALL" && (
+                  <button
+                    type="button"
+                    onClick={() => setStatusFilter("ALL")}
+                    className="text-[10px] font-bold text-[#3B8CFF] hover:underline cursor-pointer px-1"
+                  >
+                    Clear
+                  </button>
+                )}
               </div>
+
+              {floorUnits.length === 0 ? (
+                <div className="flex-1 min-h-[140px] rounded-xl border border-dashed border-slate-200 bg-white flex flex-col items-center justify-center text-center p-4 gap-2">
+                  <BookmarkCheck className="w-6 h-6 text-slate-300" />
+                  <p className="text-xs font-semibold text-slate-600">
+                    No matching units on Floor {selectedFloor}
+                  </p>
+                  {statusFilter !== "ALL" ? (
+                    <button
+                      type="button"
+                      onClick={() => setStatusFilter("ALL")}
+                      className="text-[11px] font-bold text-[#3B8CFF] hover:underline cursor-pointer"
+                    >
+                      Show all statuses on Floor {selectedFloor}
+                    </button>
+                  ) : Object.keys(bookedFloorsSummary).length > 0 ? (
+                    <div className="flex flex-wrap items-center justify-center gap-1.5">
+                      <span className="text-[10px] text-slate-400">Jump to booked floor:</span>
+                      {Object.keys(bookedFloorsSummary).map((fl) => (
+                        <button
+                          key={fl}
+                          type="button"
+                          onClick={() => handleFloorChange(Number(fl))}
+                          className="px-2 py-0.5 rounded-md text-[10px] font-bold bg-emerald-50 text-emerald-700 border border-emerald-200 hover:bg-emerald-100 cursor-pointer"
+                        >
+                          Floor {fl}
+                        </button>
+                      ))}
+                    </div>
+                  ) : (
+                    <button
+                      type="button"
+                      onClick={() => setCategoryFilter("ALL")}
+                      className="text-[11px] font-bold text-[#3B8CFF] hover:underline cursor-pointer"
+                    >
+                      Show all units on Floor {selectedFloor}
+                    </button>
+                  )}
+                </div>
+              ) : (
+                <div className="grid grid-cols-2 gap-2 flex-1 min-h-0 overflow-y-auto pr-1 content-start pb-2">
+                  {floorUnits.map((u) => {
+                    const isSelected = selectedUnit.unitNumber === u.unitNumber;
+                    const preview = calculateAxioCostSheet(u);
+                    const { state: bookingState, record: syncRec } = getUnitBookingState(u.unitNumber);
+
+                    const cardColorClass =
+                      bookingState === "BOOKED_CURRENT"
+                        ? isSelected
+                          ? "bg-emerald-50 border-emerald-600 ring-2 ring-emerald-500/25"
+                          : "bg-emerald-50/85 border-emerald-400 hover:border-emerald-600"
+                        : bookingState === "BOOKED_OTHER"
+                        ? isSelected
+                          ? "bg-rose-50 border-rose-500 ring-2 ring-rose-500/20"
+                          : "bg-rose-50/75 border-rose-300 hover:border-rose-400"
+                        : bookingState === "HELD"
+                        ? isSelected
+                          ? "bg-amber-50 border-amber-500 ring-2 ring-amber-400/25"
+                          : "bg-amber-50/75 border-amber-300 hover:border-amber-400"
+                        : isSelected
+                        ? "bg-[#F0F6FF] border-[#3B8CFF] ring-2 ring-[#3B8CFF]/20"
+                        : "bg-white border-slate-200 hover:border-blue-300";
+
+                    return (
+                      <button
+                        key={u.unitNumber}
+                        type="button"
+                        onClick={() => {
+                          setSelectedUnit(u);
+                          if (typeof window !== "undefined" && window.innerWidth < 1024) {
+                            setMobileTab("costsheet");
+                          }
+                        }}
+                        className={`p-2.5 rounded-xl border text-left transition cursor-pointer min-w-0 ${cardColorClass}`}
+                      >
+                        <div className="flex items-center justify-between gap-1">
+                          <span className="text-xs font-bold text-slate-900">
+                            {u.unitNumber}
+                          </span>
+                          <div className="flex items-center gap-1">
+                            {bookingState === "BOOKED_CURRENT" && (
+                              <span className="text-[9px] font-bold px-1.5 py-0.5 rounded-full bg-emerald-600 text-white">
+                                {syncRec?.status === "SOLD" ? "Sold" : "Booked"}
+                              </span>
+                            )}
+                            {bookingState === "BOOKED_OTHER" && (
+                              <span className="text-[9px] font-bold px-1.5 py-0.5 rounded-full bg-rose-600 text-white">
+                                {syncRec?.status === "SOLD" ? "Sold" : "Booked"}
+                              </span>
+                            )}
+                            {bookingState === "HELD" && (
+                              <span className="text-[9px] font-bold px-1.5 py-0.5 rounded-full bg-amber-500 text-white">
+                                Hold
+                              </span>
+                            )}
+                            <span
+                              className={`text-[9px] font-bold px-1.5 py-0.5 rounded-full ${u.category === "1BHK"
+                                ? "bg-blue-50 text-[#2570E8]"
+                                : "bg-sky-50 text-sky-700"
+                                }`}
+                            >
+                              {u.category}
+                            </span>
+                          </div>
+                        </div>
+                        <div className="text-[11px] font-semibold text-slate-600 truncate mt-0.5">
+                          {u.unitName} · {u.unitType}
+                        </div>
+                        {bookingState === "BOOKED_CURRENT" && (
+                          <div className="mt-1 text-[10px] font-bold text-emerald-700 truncate flex items-center gap-1">
+                            <BookmarkCheck className="w-3 h-3 flex-shrink-0" />
+                            <span className="truncate">{customerName}</span>
+                          </div>
+                        )}
+                        {bookingState === "BOOKED_OTHER" && (
+                          <div className="mt-1 text-[10px] font-bold text-rose-700 truncate flex items-center gap-1">
+                            <BookmarkCheck className="w-3 h-3 flex-shrink-0" />
+                            <span className="truncate">{syncRec?.customerName || "Other Buyer"}</span>
+                          </div>
+                        )}
+                        <div className="flex items-center justify-between gap-1 mt-1.5 pt-1.5 border-t border-slate-200/60 text-[10px]">
+                          <span className="text-slate-500">SBUA {u.sbuaSqft} ft²</span>
+                          <span
+                            className={`font-bold ${
+                              bookingState === "BOOKED_CURRENT"
+                                ? "text-emerald-700"
+                                : bookingState === "BOOKED_OTHER"
+                                ? "text-rose-700"
+                                : "text-[#2570E8]"
+                            }`}
+                          >
+                            {formatCurrency(preview.agreementValue)}
+                          </span>
+                        </div>
+                        {u.isCornerPlc && (
+                          <span className="inline-block mt-1 text-[9px] font-bold px-1.5 py-0.5 rounded bg-white/80 text-[#2570E8] border border-blue-200">
+                            Corner PLC +2.5%
+                          </span>
+                        )}
+                      </button>
+                    );
+                  })}
+                </div>
+              )}
             </div>
           </div>
 
@@ -769,6 +1116,104 @@ export function AxioCostSheetModal({
                 <span className="text-[11px] font-bold px-2.5 py-1 rounded-full bg-white border border-slate-200 text-slate-700">
                   {breakdown.floorBandLabel}
                 </span>
+              </div>
+
+              {/* Manual Unit Status Selector (4 options: Available, Booked Current, Booked Other, Hold) */}
+              <div className="pt-2 border-t border-slate-200/70 space-y-2">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <span className="text-[10px] font-bold uppercase tracking-wider text-slate-500">
+                    Unit {breakdown.unit.unitNumber} Status
+                  </span>
+                  <div className="flex flex-wrap items-center gap-1.5">
+                    {(
+                      [
+                        {
+                          key: "AVAILABLE",
+                          label: "Available",
+                          dot: "bg-slate-400",
+                          activeClass: "bg-slate-800 text-white border-slate-800 shadow-xs",
+                          idleClass: "bg-white text-slate-700 border-slate-200 hover:bg-slate-100",
+                        },
+                        {
+                          key: "BOOKED_CURRENT",
+                          label: `Booked (${customerShortName})`,
+                          dot: "bg-emerald-500",
+                          activeClass: "bg-emerald-600 text-white border-emerald-600 shadow-xs",
+                          idleClass: "bg-white text-emerald-700 border-emerald-200 hover:bg-emerald-50",
+                        },
+                        {
+                          key: "BOOKED_OTHER",
+                          label: "Booked (Other)",
+                          dot: "bg-rose-500",
+                          activeClass: "bg-rose-600 text-white border-rose-600 shadow-xs",
+                          idleClass: "bg-white text-rose-700 border-rose-200 hover:bg-rose-50",
+                        },
+                        {
+                          key: "HELD",
+                          label: "Hold",
+                          dot: "bg-amber-400",
+                          activeClass: "bg-amber-500 text-white border-amber-500 shadow-xs",
+                          idleClass: "bg-white text-amber-700 border-amber-200 hover:bg-amber-50",
+                        },
+                      ] as const
+                    ).map((opt) => {
+                      const isActive = selectedBookingInfo.state === opt.key;
+                      return (
+                        <button
+                          key={opt.key}
+                          type="button"
+                          onClick={() => handleSetUnitStatus(opt.key)}
+                          className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg text-[11px] font-bold border transition cursor-pointer ${
+                            isActive ? opt.activeClass : opt.idleClass
+                          }`}
+                        >
+                          <span
+                            className={`w-2 h-2 rounded-full ${isActive ? "bg-white" : opt.dot}`}
+                          />
+                          <span>{opt.label}</span>
+                        </button>
+                      );
+                    })}
+                  </div>
+                </div>
+
+                {selectedBookingInfo.state === "BOOKED_OTHER" && (
+                  <div className="px-3 py-2 rounded-xl bg-rose-50 border border-rose-200 text-[11px] text-rose-700 flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+                    <div className="flex items-center gap-2 font-semibold min-w-0">
+                      <AlertTriangle className="w-4 h-4 flex-shrink-0 text-rose-600" />
+                      <span className="truncate">
+                        Unit <strong>{breakdown.unit.unitNumber}</strong> marked Booked for{" "}
+                        <strong>{selectedBookingInfo.record?.customerName || "Other Customer"}</strong>.
+                      </span>
+                    </div>
+                    <div className="flex items-center gap-1.5 flex-shrink-0">
+                      <input
+                        type="text"
+                        placeholder="Other buyer name..."
+                        value={otherBuyerNameInput}
+                        onChange={(e) => setOtherBuyerNameInput(e.target.value)}
+                        onBlur={() => {
+                          if (otherBuyerNameInput.trim()) {
+                            handleSetUnitStatus("BOOKED_OTHER", otherBuyerNameInput.trim());
+                          }
+                        }}
+                        onKeyDown={(e) => {
+                          if (e.key === "Enter" && otherBuyerNameInput.trim()) {
+                            handleSetUnitStatus("BOOKED_OTHER", otherBuyerNameInput.trim());
+                          }
+                        }}
+                        className="px-2 py-1 text-[11px] font-semibold rounded-lg bg-white border border-rose-200 text-slate-800 w-36 focus:outline-none focus:border-rose-400"
+                      />
+                      <button
+                        type="button"
+                        onClick={() => handleSetUnitStatus("BOOKED_OTHER", otherBuyerNameInput.trim())}
+                        className="px-2 py-1 text-[10px] font-bold rounded-lg bg-rose-600 hover:bg-rose-700 text-white cursor-pointer"
+                      >
+                        Save
+                      </button>
+                    </div>
+                  </div>
+                )}
               </div>
 
               <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 pt-2 border-t border-slate-200/70 text-center tabular-nums">
@@ -1146,16 +1591,30 @@ export function AxioCostSheetModal({
             </button>
             <button
               type="button"
+              disabled={selectedBookingInfo.state === "BOOKED_OTHER"}
               onClick={() => {
+                if (selectedBookingInfo.state === "BOOKED_OTHER") return;
                 onApplyCostSheet(breakdown);
                 openPrintPdfTab();
                 onClose();
               }}
-              className="w-full sm:w-auto justify-center px-4 py-2.5 sm:py-2 text-xs font-bold rounded-xl bg-[#3B8CFF] hover:bg-[#2570E8] text-white shadow-sm inline-flex items-center gap-1.5 transition cursor-pointer"
+              className={`w-full sm:w-auto justify-center px-4 py-2.5 sm:py-2 text-xs font-bold rounded-xl shadow-sm inline-flex items-center gap-1.5 transition ${
+                selectedBookingInfo.state === "BOOKED_OTHER"
+                  ? "bg-slate-200 text-slate-500 cursor-not-allowed"
+                  : selectedBookingInfo.state === "BOOKED_CURRENT"
+                  ? "bg-emerald-600 hover:bg-emerald-700 text-white cursor-pointer"
+                  : "bg-[#3B8CFF] hover:bg-[#2570E8] text-white cursor-pointer"
+              }`}
             >
               <CheckCircle2 className="w-4 h-4 flex-shrink-0" />
-              <span className="truncate">Apply Unit {breakdown.unit.unitNumber} &amp; Sync Payment Plan</span>
-              <ArrowRight className="w-3.5 h-3.5 flex-shrink-0" />
+              <span className="truncate">
+                {selectedBookingInfo.state === "BOOKED_OTHER"
+                  ? `Unit ${breakdown.unit.unitNumber} Already Booked`
+                  : `Apply Unit ${breakdown.unit.unitNumber} & Sync Payment Plan`}
+              </span>
+              {selectedBookingInfo.state !== "BOOKED_OTHER" && (
+                <ArrowRight className="w-3.5 h-3.5 flex-shrink-0" />
+              )}
             </button>
           </div>
         </div>

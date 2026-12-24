@@ -1157,7 +1157,9 @@ export function InventoryGrid({ projects, initialUnits, userRole, leads }: Props
         <AxioCostSheetModal
           isOpen={true}
           onClose={() => setCostSheetUnit(null)}
+          customerId={costSheetUnit.customerId}
           customerName={costSheetUnit.customerName || "Prospective Buyer"}
+          customerPhone={costSheetUnit.customerPhone}
           initialUnitNumber={costSheetUnit.unitNumber}
           onApplyCostSheet={(breakdown) => {
             writeInventoryUnitSync({

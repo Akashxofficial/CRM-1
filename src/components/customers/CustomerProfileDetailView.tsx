@@ -4143,7 +4143,9 @@ export function CustomerProfileDetailView({
         <AxioCostSheetModal
           isOpen={isCostSheetModalOpen}
           onClose={() => setIsCostSheetModalOpen(false)}
+          customerId={customer.id}
           customerName={customer.name}
+          customerPhone={customer.phone}
           initialUnitNumber={axioCostSheet.unit.unitNumber}
           initialReferral={axioCostSheet.referral}
           onApplyCostSheet={handleApplyAxioCostSheet}
