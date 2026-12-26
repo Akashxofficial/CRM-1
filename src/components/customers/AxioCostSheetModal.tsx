@@ -578,7 +578,7 @@ export function AxioCostSheetModal({
             </div>
 
             <div style="font-size:12px;color:#334155;">
-              <strong>Configuration:</strong> ${breakdown.unit.category} (${breakdown.unit.unitType}) · ${breakdown.unit.description} · <strong>${breakdown.floorBandLabel}</strong>${breakdown.unit.isCornerPlc ? " · <strong>Corner Flat (+2.5% PLC)</strong>" : ""}
+              <strong>Configuration:</strong> ${breakdown.unit.category} (${breakdown.unit.unitType}) · ${breakdown.unit.description} · <strong>${breakdown.floorBandLabel}</strong>
             </div>
 
             <div class="grid4">
@@ -594,15 +594,13 @@ export function AxioCostSheetModal({
                 <tr><th>Particulars</th><th style="text-align:right;">Amount (₹)</th></tr>
               </thead>
               <tbody>
-                <tr><td style="padding:8px 10px;border:1px solid #e2e8f0;">Basic Value (BV) — ${breakdown.floorBandLabel}</td><td style="padding:8px 10px;border:1px solid #e2e8f0;text-align:right;font-variant-numeric:tabular-nums;">${formatCurrency(breakdown.basicValue)}</td></tr>
-                <tr><td style="padding:8px 10px;border:1px solid #e2e8f0;">Floor Rise PLC (${breakdown.floorPlcPercent}%)</td><td style="padding:8px 10px;border:1px solid #e2e8f0;text-align:right;font-variant-numeric:tabular-nums;">${formatCurrency(breakdown.floorPlcAmount)}</td></tr>
-                <tr><td style="padding:8px 10px;border:1px solid #e2e8f0;">Corner Flat PLC (${breakdown.cornerPlcPercent}%)</td><td style="padding:8px 10px;border:1px solid #e2e8f0;text-align:right;font-variant-numeric:tabular-nums;">${formatCurrency(breakdown.cornerPlcAmount)}</td></tr>
+                <tr><td style="padding:8px 10px;border:1px solid #e2e8f0;">Basic Value (BV) — ${breakdown.floorBandLabel}</td><td style="padding:8px 10px;border:1px solid #e2e8f0;text-align:right;font-variant-numeric:tabular-nums;">${formatCurrency(breakdown.grossAgreementValue)}</td></tr>
                 ${
                   breakdown.referral && breakdown.referralDiscountAmount > 0
                     ? `<tr style="background:#f0fdf4;"><td style="padding:8px 10px;border:1px solid #bbf7d0;color:#166534;font-weight:600;">Less: Customer Referral Discount (Code: <strong>${breakdown.referral.code}</strong> · Ref Flat: <strong>${breakdown.referral.referrerFlatNo}</strong>${breakdown.referral.referrerName ? ` — ${breakdown.referral.referrerName}` : ""})</td><td style="padding:8px 10px;border:1px solid #bbf7d0;text-align:right;color:#166534;font-weight:700;font-variant-numeric:tabular-nums;">- ${formatCurrency(breakdown.referralDiscountAmount)}</td></tr>`
                     : ""
                 }
-                <tr style="background:#eff6ff;"><td style="padding:9px 10px;border:1px solid #bfdbfe;font-weight:700;color:#1e3a8a;">Cost of Apartment — ${breakdown.referral ? "Net " : ""}Agreement Value (${breakdown.referral ? "BV + PLC − Referral" : "BV + PLC"})</td><td style="padding:9px 10px;border:1px solid #bfdbfe;text-align:right;font-weight:700;color:#1e3a8a;font-variant-numeric:tabular-nums;">${formatCurrency(breakdown.agreementValue)}</td></tr>
+                <tr style="background:#eff6ff;"><td style="padding:9px 10px;border:1px solid #bfdbfe;font-weight:700;color:#1e3a8a;">Cost of Apartment — ${breakdown.referral ? "Net " : ""}Agreement Value${breakdown.referral ? " (BV − Referral)" : ""}</td><td style="padding:9px 10px;border:1px solid #bfdbfe;text-align:right;font-weight:700;color:#1e3a8a;font-variant-numeric:tabular-nums;">${formatCurrency(breakdown.agreementValue)}</td></tr>
               </tbody>
             </table>
 
@@ -707,9 +705,9 @@ export function AxioCostSheetModal({
               className="px-2.5 sm:px-3 py-1.5 text-[11px] sm:text-xs font-semibold rounded-xl bg-white hover:bg-slate-100 text-slate-700 border border-slate-200 transition cursor-pointer whitespace-nowrap"
             >
               <span className="hidden sm:inline">
-                {showFloorBands ? "Hide Floor Bands" : "View Floor Band PLC Rates"}
+                {showFloorBands ? "Hide Floor Bands" : "View Floor Band Rates"}
               </span>
-              <span className="sm:hidden">{showFloorBands ? "Hide PLC" : "PLC Rates"}</span>
+              <span className="sm:hidden">{showFloorBands ? "Hide Rates" : "Floor Rates"}</span>
             </button>
             <button
               type="button"
@@ -769,16 +767,12 @@ export function AxioCostSheetModal({
               {FLOOR_BAND_REFERENCE.map((b) => (
                 <div key={b.band} className="p-2 rounded-xl bg-white border border-indigo-100">
                   <div className="font-bold text-slate-900">{b.band}</div>
-                  <div className="text-[10px] font-semibold text-indigo-600">{b.plc}</div>
                   <div className="text-[10px] text-slate-500 mt-1">
                     1BHK: <strong>{formatCurrency(b.oneBhk)}</strong> · Studio: <strong>{formatCurrency(b.studio)}</strong>
                   </div>
                 </div>
               ))}
             </div>
-            <p className="text-[10px] text-indigo-700 font-semibold mt-1.5">
-              Note: Corner Flats (Iolite &amp; Corner Xena units) carry an additional +2.5% Corner PLC on Basic Value.
-            </p>
           </div>
         )}
 
@@ -1080,11 +1074,6 @@ export function AxioCostSheetModal({
                             {formatCurrency(preview.agreementValue)}
                           </span>
                         </div>
-                        {u.isCornerPlc && (
-                          <span className="inline-block mt-1 text-[9px] font-bold px-1.5 py-0.5 rounded bg-white/80 text-[#2570E8] border border-blue-200">
-                            Corner PLC +2.5%
-                          </span>
-                        )}
                       </button>
                     );
                   })}
@@ -1255,17 +1244,7 @@ export function AxioCostSheetModal({
               <div className="divide-y divide-slate-100">
                 <div className="px-3.5 py-2 flex items-center justify-between">
                   <span className="text-slate-600">Basic Value (BV)</span>
-                  <span className="font-bold text-slate-900">{formatCurrency(breakdown.basicValue)}</span>
-                </div>
-                <div className="px-3.5 py-2 flex items-center justify-between">
-                  <span className="text-slate-600">Floor Rise PLC ({breakdown.floorPlcPercent}%)</span>
-                  <span className="font-semibold text-slate-800">{formatCurrency(breakdown.floorPlcAmount)}</span>
-                </div>
-                <div className="px-3.5 py-2 flex items-center justify-between">
-                  <span className="text-slate-600">
-                    Corner Flat PLC ({breakdown.cornerPlcPercent}%)
-                  </span>
-                  <span className="font-semibold text-slate-800">{formatCurrency(breakdown.cornerPlcAmount)}</span>
+                  <span className="font-bold text-slate-900">{formatCurrency(breakdown.grossAgreementValue)}</span>
                 </div>
 
                 {/* Customer Referral Scheme Row */}
@@ -1458,8 +1437,8 @@ export function AxioCostSheetModal({
 
                 <div className="px-3.5 py-2.5 bg-[#F0F6FF] flex items-center justify-between font-bold text-[#1E40AF]">
                   <span>
-                    Cost of Apartment — {breakdown.referral ? "Net " : ""}Agreement Value (
-                    {breakdown.referral ? "BV + PLC − Referral" : "BV + PLC"})
+                    Cost of Apartment — {breakdown.referral ? "Net " : ""}Agreement Value
+                    {breakdown.referral ? " (BV − Referral)" : ""}
                   </span>
                   <span className="text-sm font-bold">{formatCurrency(breakdown.agreementValue)}</span>
                 </div>

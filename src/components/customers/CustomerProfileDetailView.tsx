@@ -2730,14 +2730,6 @@ export function CustomerProfileDetailView({
                   Floor {axioCostSheet.unit.floor} · {axioCostSheet.unit.category} ({axioCostSheet.unit.unitType})
                 </span>
               </div>
-              {axioCostSheet.unit.isCornerPlc && (
-                <div className="flex items-center justify-between gap-2">
-                  <span className="text-slate-400">PLC Tag</span>
-                  <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-blue-50 text-[#2570E8] border border-blue-200">
-                    Corner Flat (+2.5% PLC)
-                  </span>
-                </div>
-              )}
             </div>
 
             {/* Compact Area Statement Grid */}

@@ -20,6 +20,9 @@ import {
   Layers,
   Calculator,
   User,
+  LayoutGrid,
+  Table2,
+  ArrowUpDown,
 } from "lucide-react";
 import {
   holdUnitAction,
@@ -86,10 +89,10 @@ const CARD_STYLES: Record<
   { bg: string; border: string; pillBg: string; pillText: string; label: string }
 > = {
   AVAILABLE: { bg: "#3B8CFF", border: "#3B8CFF", pillBg: "#F0F6FF", pillText: "#2570E8", label: "Available" },
-  HELD:      { bg: "#f59e0b", border: "#f59e0b", pillBg: "#fffbeb", pillText: "#b45309", label: "Hold" },
-  BOOKED:    { bg: "#1d4ed8", border: "#1d4ed8", pillBg: "#eff6ff", pillText: "#1d4ed8", label: "Booked" },
-  SOLD:      { bg: "#059669", border: "#059669", pillBg: "#ecfdf5", pillText: "#047857", label: "Sold" },
-  BLOCKED:   { bg: "#e11d48", border: "#e11d48", pillBg: "#fff1f2", pillText: "#be123c", label: "Cancelled" },
+  HELD: { bg: "#f59e0b", border: "#f59e0b", pillBg: "#fffbeb", pillText: "#b45309", label: "Hold" },
+  BOOKED: { bg: "#1d4ed8", border: "#1d4ed8", pillBg: "#eff6ff", pillText: "#1d4ed8", label: "Booked" },
+  SOLD: { bg: "#059669", border: "#059669", pillBg: "#ecfdf5", pillText: "#047857", label: "Sold" },
+  BLOCKED: { bg: "#e11d48", border: "#e11d48", pillBg: "#fff1f2", pillText: "#be123c", label: "Cancelled" },
 };
 
 function formatCompactLakhs(val: number): string {
@@ -149,7 +152,6 @@ function UnitDrawer({
               </h2>
               <p className="text-xs opacity-90 mt-0.5">
                 {unit.unitName} · {unit.category} ({unit.unitType})
-                {unit.isCornerPlc ? " · Corner PLC +2.5%" : ""}
               </p>
             </div>
             <div className="flex items-center gap-2">
@@ -253,16 +255,10 @@ function UnitDrawer({
             <div className="divide-y divide-slate-100">
               <div className="px-3.5 py-2 flex justify-between">
                 <span className="text-slate-500">Basic Value (BV)</span>
-                <span className="font-semibold text-slate-900">{formatCurrency(cs.basicValue)}</span>
-              </div>
-              <div className="px-3.5 py-2 flex justify-between">
-                <span className="text-slate-500">
-                  Floor PLC ({cs.floorPlcPercent}%) + Corner ({cs.cornerPlcPercent}%)
-                </span>
-                <span className="font-semibold text-slate-900">{formatCurrency(cs.totalPlcAmount)}</span>
+                <span className="font-semibold text-slate-900">{formatCurrency(cs.grossAgreementValue)}</span>
               </div>
               <div className="px-3.5 py-2 bg-slate-50 flex justify-between font-bold text-slate-900">
-                <span>Agreement Value (BV + PLC)</span>
+                <span>Agreement Value</span>
                 <span className="text-[#2570E8]">{formatCurrency(cs.agreementValue)}</span>
               </div>
               <div className="px-3.5 py-2 flex justify-between">
@@ -448,9 +444,8 @@ function UnitContextMenu({
 
       {open && (
         <div
-          className={`absolute top-6 z-[100] bg-white rounded-xl shadow-2xl border border-slate-200 overflow-hidden py-1 animate-in fade-in zoom-in-95 duration-100 ${
-            alignLeft ? "left-0" : "right-0"
-          }`}
+          className={`absolute top-6 z-[100] bg-white rounded-xl shadow-2xl border border-slate-200 overflow-hidden py-1 animate-in fade-in zoom-in-95 duration-100 ${alignLeft ? "left-0" : "right-0"
+            }`}
           style={{ minWidth: 185 }}
           onClick={(e) => e.stopPropagation()}
         >
@@ -537,9 +532,8 @@ function MenuItem({
   return (
     <button
       onClick={onClick}
-      className={`w-full flex items-center gap-2.5 px-3.5 py-2 text-xs font-medium transition text-left cursor-pointer ${
-        danger ? "text-rose-600 hover:bg-rose-50" : "text-slate-700 hover:bg-slate-50"
-      }`}
+      className={`w-full flex items-center gap-2.5 px-3.5 py-2 text-xs font-medium transition text-left cursor-pointer ${danger ? "text-rose-600 hover:bg-rose-50" : "text-slate-700 hover:bg-slate-50"
+        }`}
     >
       {icon} {label}
     </button>
@@ -570,11 +564,10 @@ function UnitCard({
 
   return (
     <div
-      className={`relative rounded-xl bg-white border cursor-pointer select-none transition-all duration-150 overflow-visible flex flex-col justify-between p-2.5 text-slate-900 shadow-2xs ${
-        menuOpen
+      className={`relative rounded-xl bg-white border cursor-pointer select-none transition-all duration-150 overflow-visible flex flex-col justify-between p-2.5 text-slate-900 shadow-2xs ${menuOpen
           ? "z-[100] shadow-2xl"
           : "z-0 hover:z-20 hover:-translate-y-0.5 hover:shadow-md active:scale-[0.98]"
-      }`}
+        }`}
       style={{ borderColor: style.border, minHeight: 104 }}
       onClick={() => onViewDetail(unit)}
     >
@@ -601,16 +594,11 @@ function UnitCard({
         </div>
       </div>
 
-      {/* Badges: Category + Corner PLC + Non-Available Status Pill */}
+      {/* Badges: Category + Non-Available Status Pill */}
       <div className="flex items-center gap-1 flex-wrap mt-1.5">
         <span className="text-[9px] font-bold px-1.5 py-0.5 rounded-md leading-tight bg-[#F0F6FF] text-[#2570E8] border border-blue-200/80">
           {unit.category}
         </span>
-        {unit.isCornerPlc && (
-          <span className="text-[9px] font-bold px-1.5 py-0.5 rounded-md bg-amber-50 text-amber-700 border border-amber-200 leading-tight">
-            PLC
-          </span>
-        )}
         {unit.status !== "AVAILABLE" && (
           <span
             className="text-[9px] font-bold px-1.5 py-0.5 rounded-md leading-tight"
@@ -733,9 +721,11 @@ function HoldModal({
    MAIN INVENTORY COMMAND CENTER
 ═══════════════════════════════════════════ */
 export function InventoryGrid({ projects, initialUnits, userRole, leads }: Props) {
-  const [selectedFloor, setSelectedFloor] = useState<number | "ALL">(1);
+  const [viewMode, setViewMode] = useState<"MATRIX" | "CARDS">("MATRIX");
+  const [floorOrder, setFloorOrder] = useState<"ASC" | "DESC">("ASC");
+  const [selectedFloor, setSelectedFloor] = useState<number | "ALL">("ALL");
   const [selectedStatus, setSelectedStatus] = useState<string>("ALL");
-  const [selectedCategory, setSelectedCategory] = useState<"ALL" | "1BHK" | "STUDIO" | "CORNER_PLC">("ALL");
+  const [selectedCategory, setSelectedCategory] = useState<"ALL" | "1BHK" | "STUDIO">("ALL");
   const [searchQuery, setSearchQuery] = useState<string>("");
   const [sortBy, setSortBy] = useState<string>("unitNumber");
 
@@ -825,25 +815,35 @@ export function InventoryGrid({ projects, initialUnits, userRole, leads }: Props
     [allUnits, drawerUnitNumber]
   );
 
-  // Filtered + sorted units
+  // Helper: does unit match active non-floor filters (status, category, search)?
+  const matchesActiveFilters = useCallback(
+    (u: MergedInventoryUnit) => {
+      if (selectedStatus !== "ALL" && u.status !== selectedStatus) return false;
+      if (selectedCategory === "1BHK" && u.category !== "1BHK") return false;
+      if (selectedCategory === "STUDIO" && u.category !== "STUDIO") return false;
+      if (searchQuery.trim()) {
+        const q = searchQuery.toLowerCase();
+        const hit =
+          u.unitNumber.toLowerCase().includes(q) ||
+          u.unitName.toLowerCase().includes(q) ||
+          u.unitType.toLowerCase().includes(q) ||
+          (u.customerName || "").toLowerCase().includes(q);
+        if (!hit) return false;
+      }
+      return true;
+    },
+    [selectedStatus, selectedCategory, searchQuery]
+  );
+
+  const hasActiveFilter =
+    selectedStatus !== "ALL" || selectedCategory !== "ALL" || searchQuery.trim().length > 0;
+
+  // Filtered + sorted units (for Card Grid & count indicator)
   const filteredUnits = useMemo(() => {
     return allUnits
       .filter((u) => {
         if (selectedFloor !== "ALL" && u.floor !== selectedFloor) return false;
-        if (selectedStatus !== "ALL" && u.status !== selectedStatus) return false;
-        if (selectedCategory === "1BHK" && u.category !== "1BHK") return false;
-        if (selectedCategory === "STUDIO" && u.category !== "STUDIO") return false;
-        if (selectedCategory === "CORNER_PLC" && !u.isCornerPlc) return false;
-        if (searchQuery.trim()) {
-          const q = searchQuery.toLowerCase();
-          const hit =
-            u.unitNumber.toLowerCase().includes(q) ||
-            u.unitName.toLowerCase().includes(q) ||
-            u.unitType.toLowerCase().includes(q) ||
-            (u.customerName || "").toLowerCase().includes(q);
-          if (!hit) return false;
-        }
-        return true;
+        return matchesActiveFilters(u);
       })
       .sort((a, b) => {
         if (sortBy === "price_asc") return a.costSheet.agreementValue - b.costSheet.agreementValue;
@@ -851,7 +851,30 @@ export function InventoryGrid({ projects, initialUnits, userRole, leads }: Props
         if (sortBy === "area") return b.sbuaSqft - a.sbuaSqft;
         return a.unitNumber.localeCompare(b.unitNumber, undefined, { numeric: true });
       });
-  }, [allUnits, selectedFloor, selectedStatus, selectedCategory, searchQuery, sortBy]);
+  }, [allUnits, selectedFloor, matchesActiveFilters, sortBy]);
+
+  // Floor-grouped rows for Single-Page All-Floor Matrix (Floors 1–19 on one screen)
+  const matrixFloorRows = useMemo(() => {
+    const byFloor = new Map<number, MergedInventoryUnit[]>();
+    allUnits.forEach((u) => {
+      const list = byFloor.get(u.floor) || [];
+      list.push(u);
+      byFloor.set(u.floor, list);
+    });
+
+    const floors = selectedFloor === "ALL" ? [...AXIO_FLOORS] : [selectedFloor];
+    if (floorOrder === "DESC") floors.reverse();
+
+    return floors.map((floor) => {
+      const units = (byFloor.get(floor) || []).sort((a, b) =>
+        a.unitNumber.localeCompare(b.unitNumber, undefined, { numeric: true })
+      );
+      const bookedCount = units.filter((u) => u.status === "BOOKED" || u.status === "SOLD").length;
+      const holdCount = units.filter((u) => u.status === "HELD").length;
+      const availableCount = units.filter((u) => u.status === "AVAILABLE").length;
+      return { floor, units, bookedCount, holdCount, availableCount };
+    });
+  }, [allUnits, selectedFloor, floorOrder]);
 
   // Live Tower-wide KPI stats
   const stats = useMemo(
@@ -946,6 +969,37 @@ export function InventoryGrid({ projects, initialUnits, userRole, leads }: Props
         </div>
 
         <div className="flex items-center gap-2 flex-wrap">
+          {/* View Mode Toggle: Single-Page All-Floor Sheet vs Card Grid */}
+          <div className="inline-flex items-center p-1 bg-white border border-slate-200 rounded-xl shadow-2xs">
+            <button
+              type="button"
+              onClick={() => {
+                setViewMode("MATRIX");
+                setSelectedFloor("ALL");
+              }}
+              className={`inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg text-xs font-bold transition cursor-pointer ${
+                viewMode === "MATRIX"
+                  ? "bg-[#3B8CFF] text-white shadow-xs"
+                  : "text-slate-600 hover:bg-slate-100"
+              }`}
+            >
+              <Table2 className="w-3.5 h-3.5" />
+              <span>All-Floor Sheet</span>
+            </button>
+            <button
+              type="button"
+              onClick={() => setViewMode("CARDS")}
+              className={`inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg text-xs font-bold transition cursor-pointer ${
+                viewMode === "CARDS"
+                  ? "bg-[#3B8CFF] text-white shadow-xs"
+                  : "text-slate-600 hover:bg-slate-100"
+              }`}
+            >
+              <LayoutGrid className="w-3.5 h-3.5" />
+              <span>Card Grid</span>
+            </button>
+          </div>
+
           {userRole === "ADMIN" && (
             <button
               onClick={() => setIsImportModalOpen(true)}
@@ -981,10 +1035,10 @@ export function InventoryGrid({ projects, initialUnits, userRole, leads }: Props
       <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-5 gap-2.5 sm:gap-3.5 tabular-nums">
         {[
           { label: "Available", count: stats.AVAILABLE, status: "AVAILABLE", numColor: "#2570E8", bg: "#F0F6FF", border: "#BFDBFE" },
-          { label: "Hold",      count: stats.HELD,      status: "HELD",      numColor: "#d97706", bg: "#fffbeb", border: "#fde68a" },
-          { label: "Booked",    count: stats.BOOKED,    status: "BOOKED",    numColor: "#1e40af", bg: "#eff6ff", border: "#93c5fd" },
-          { label: "Sold",      count: stats.SOLD,      status: "SOLD",      numColor: "#059669", bg: "#ecfdf5", border: "#a7f3d0" },
-          { label: "Cancelled", count: stats.CANCELLED, status: "BLOCKED",   numColor: "#e11d48", bg: "#fff1f2", border: "#fecdd3" },
+          { label: "Hold", count: stats.HELD, status: "HELD", numColor: "#d97706", bg: "#fffbeb", border: "#fde68a" },
+          { label: "Booked", count: stats.BOOKED, status: "BOOKED", numColor: "#1e40af", bg: "#eff6ff", border: "#93c5fd" },
+          { label: "Sold", count: stats.SOLD, status: "SOLD", numColor: "#059669", bg: "#ecfdf5", border: "#a7f3d0" },
+          { label: "Cancelled", count: stats.CANCELLED, status: "BLOCKED", numColor: "#e11d48", bg: "#fff1f2", border: "#fecdd3" },
         ].map(({ label, count, status, numColor, bg, border }) => (
           <button
             key={status}
@@ -1020,11 +1074,10 @@ export function InventoryGrid({ projects, initialUnits, userRole, leads }: Props
           <button
             type="button"
             onClick={() => setSelectedFloor("ALL")}
-            className={`px-3 h-8 rounded-lg text-xs font-bold border transition cursor-pointer ${
-              selectedFloor === "ALL"
+            className={`px-3 h-8 rounded-lg text-xs font-bold border transition cursor-pointer ${selectedFloor === "ALL"
                 ? "bg-[#3B8CFF] text-white border-[#3B8CFF] shadow-xs"
                 : "bg-slate-50 text-slate-600 border-slate-200 hover:bg-[#F0F6FF] hover:text-[#2570E8]"
-            }`}
+              }`}
           >
             All ({allUnits.length})
           </button>
@@ -1033,11 +1086,10 @@ export function InventoryGrid({ projects, initialUnits, userRole, leads }: Props
               key={f}
               type="button"
               onClick={() => setSelectedFloor(f)}
-              className={`min-w-[34px] h-8 rounded-lg text-xs font-bold border transition cursor-pointer ${
-                selectedFloor === f
+              className={`min-w-[34px] h-8 rounded-lg text-xs font-bold border transition cursor-pointer ${selectedFloor === f
                   ? "bg-[#3B8CFF] text-white border-[#3B8CFF] shadow-xs"
                   : "bg-white text-slate-600 border-slate-200 hover:bg-[#F0F6FF] hover:text-[#2570E8]"
-              }`}
+                }`}
             >
               {f}
             </button>
@@ -1078,26 +1130,237 @@ export function InventoryGrid({ projects, initialUnits, userRole, leads }: Props
             { value: "ALL", label: "All Categories" },
             { value: "1BHK", label: "1BHK (Avalon / Iolite)" },
             { value: "STUDIO", label: "Studio (Xena)" },
-            { value: "CORNER_PLC", label: "Corner PLC Only (+2.5%)" },
           ]}
         />
 
-        <div className="ml-auto">
-          <SelectFilter
-            value={sortBy}
-            onChange={setSortBy}
-            options={[
-              { value: "unitNumber", label: "Sort: Unit No." },
-              { value: "price_asc", label: "Price: Low → High" },
-              { value: "price_desc", label: "Price: High → Low" },
-              { value: "area", label: "SBUA: Largest" },
-            ]}
-          />
-        </div>
+        {viewMode === "MATRIX" ? (
+          <div className="ml-auto flex items-center gap-2">
+            <button
+              type="button"
+              onClick={() => setFloorOrder((prev) => (prev === "ASC" ? "DESC" : "ASC"))}
+              className="inline-flex items-center gap-1.5 px-3 py-2 text-xs font-bold rounded-xl bg-slate-50 hover:bg-[#F0F6FF] text-slate-700 hover:text-[#2570E8] border border-slate-200 transition cursor-pointer"
+              title="Toggle floor display order"
+            >
+              <ArrowUpDown className="w-3.5 h-3.5" />
+              <span>{floorOrder === "ASC" ? "Floors 1 → 19" : "Floors 19 → 1"}</span>
+            </button>
+          </div>
+        ) : (
+          <div className="ml-auto">
+            <SelectFilter
+              value={sortBy}
+              onChange={setSortBy}
+              options={[
+                { value: "unitNumber", label: "Sort: Unit No." },
+                { value: "price_asc", label: "Price: Low → High" },
+                { value: "price_desc", label: "Price: High → Low" },
+                { value: "area", label: "SBUA: Largest" },
+              ]}
+            />
+          </div>
+        )}
       </div>
 
-      {/* ── Unit Grid ── */}
-      {filteredUnits.length === 0 ? (
+      {/* ── Main Inventory View: Single-Page All-Floor Matrix OR Card Grid ── */}
+      {viewMode === "MATRIX" ? (
+        <div className="bg-white rounded-2xl border border-slate-200 shadow-2xs overflow-hidden">
+          {/* Matrix Header & Color Legend */}
+          <div className="px-4 py-3 bg-[#1E40AF] text-white flex flex-wrap items-center justify-between gap-2.5">
+            <div className="flex items-center gap-2">
+              <Table2 className="w-4 h-4 text-blue-200 flex-shrink-0" />
+              <div>
+                <h2 className="text-xs sm:text-sm font-bold tracking-wide uppercase">
+                  UrbanGaon AXIO — All-Floor Stacking Sheet (Floors 1–{AXIO_FLOORS.length} · {allUnits.length} Units)
+                </h2>
+                <p className="text-[10px] text-blue-100">
+                  Click any unit cell to open its live Cost Sheet, Customer Profile &amp; Status Controls
+                </p>
+              </div>
+            </div>
+
+            {/* Compact Spreadsheet Color Legend */}
+            <div className="flex flex-wrap items-center gap-2 text-[10px] font-bold">
+              <span className="inline-flex items-center gap-1.5 px-2 py-0.5 rounded bg-white text-slate-800 border border-slate-300">
+                <span className="w-2 h-2 rounded-xs bg-white border border-slate-400" />
+                Available ({stats.AVAILABLE})
+              </span>
+              <span className="inline-flex items-center gap-1.5 px-2 py-0.5 rounded bg-red-600 text-white border border-red-700">
+                <span className="w-2 h-2 rounded-xs bg-white" />
+                Booked ({stats.BOOKED})
+              </span>
+              <span className="inline-flex items-center gap-1.5 px-2 py-0.5 rounded bg-yellow-300 text-slate-900 border border-yellow-500">
+                <span className="w-2 h-2 rounded-xs bg-amber-700" />
+                Hold ({stats.HELD})
+              </span>
+              <span className="inline-flex items-center gap-1.5 px-2 py-0.5 rounded bg-emerald-600 text-white border border-emerald-700">
+                <span className="w-2 h-2 rounded-xs bg-white" />
+                Sold ({stats.SOLD})
+              </span>
+              {stats.CANCELLED > 0 && (
+                <span className="inline-flex items-center gap-1.5 px-2 py-0.5 rounded bg-slate-200 text-slate-700 border border-slate-400">
+                  Cancelled ({stats.CANCELLED})
+                </span>
+              )}
+            </div>
+          </div>
+
+          {/* Single-Page Scrollable Matrix Table (All 19 Floors in one sheet) */}
+          <div className="overflow-x-auto">
+            <table className="w-full border-collapse text-center tabular-nums min-w-[1160px]">
+              <thead>
+                <tr className="bg-slate-100 border-b border-slate-300 text-[10px] font-bold text-slate-600 uppercase">
+                  <th className="sticky left-0 z-20 bg-slate-100 border-r border-slate-300 px-2.5 py-2 text-left w-[96px] min-w-[96px]">
+                    Floor
+                  </th>
+                  {Array.from({ length: 22 }, (_, i) => i + 1).map((slotNum) => {
+                    const isStudioStart = slotNum === 13;
+                    return (
+                      <th
+                        key={slotNum}
+                        className={`px-1 py-2 border-r border-slate-200 min-w-[50px] ${
+                          isStudioStart ? "border-l-2 border-l-[#3B8CFF]" : ""
+                        }`}
+                      >
+                        <div className="text-[10px] font-bold text-slate-700">
+                          {String(slotNum).padStart(2, "0")}
+                        </div>
+                        <div className="text-[8px] font-semibold text-slate-400 leading-tight">
+                          {slotNum <= 12 ? "1BHK" : "STD"}
+                        </div>
+                      </th>
+                    );
+                  })}
+                  <th className="px-2 py-2 bg-slate-100 border-l border-slate-300 text-right min-w-[74px]">
+                    Avl / Tot
+                  </th>
+                </tr>
+              </thead>
+
+              <tbody className="divide-y divide-slate-300">
+                {matrixFloorRows.map(({ floor, units, bookedCount, holdCount, availableCount }) => {
+                  const totalOnFloor = units.length;
+                  return (
+                    <tr key={floor} className="hover:bg-blue-50/20">
+                      {/* Sticky Left Floor Label */}
+                      <td className="sticky left-0 z-10 bg-slate-50 border-r border-slate-300 px-2.5 py-1.5 text-left">
+                        <div className="flex items-center justify-between gap-1">
+                          <span className="text-xs font-extrabold text-slate-900">
+                            F-{String(floor).padStart(2, "0")}
+                          </span>
+                          <div className="flex items-center gap-0.5">
+                            {bookedCount > 0 && (
+                              <span
+                                className="px-1 py-0.2 rounded text-[9px] font-bold bg-red-600 text-white"
+                                title={`${bookedCount} Booked/Sold on Floor ${floor}`}
+                              >
+                                {bookedCount}B
+                              </span>
+                            )}
+                            {holdCount > 0 && (
+                              <span
+                                className="px-1 py-0.2 rounded text-[9px] font-bold bg-yellow-300 text-slate-900"
+                                title={`${holdCount} On Hold on Floor ${floor}`}
+                              >
+                                {holdCount}H
+                              </span>
+                            )}
+                          </div>
+                        </div>
+                      </td>
+
+                      {/* 22 Unit Cells (Floor 1 has 19 units + 3 empty trailing cells) */}
+                      {Array.from({ length: 22 }, (_, idx) => {
+                        const unit = units[idx];
+                        const isStudioStart = idx === 12;
+
+                        if (!unit) {
+                          return (
+                            <td
+                              key={`empty-${floor}-${idx}`}
+                              className={`bg-slate-100/70 border-r border-slate-200 p-0.5 ${
+                                isStudioStart ? "border-l-2 border-l-[#3B8CFF]" : ""
+                              }`}
+                            >
+                              <span className="text-[9px] text-slate-300">—</span>
+                            </td>
+                          );
+                        }
+
+                        const isMatch = matchesActiveFilters(unit);
+                        const shortBuyer = unit.customerName
+                          ? unit.customerName
+                              .replace(/^(mr\.?|mrs\.?|ms\.?|m\/s\.?|dr\.?)\s+/i, "")
+                              .trim()
+                              .split(/\s+/)[0]
+                          : "";
+
+                        const cellStyle =
+                          unit.status === "BOOKED"
+                            ? "bg-red-600 text-white hover:bg-red-700"
+                            : unit.status === "HELD"
+                            ? "bg-yellow-300 text-slate-900 hover:bg-yellow-400"
+                            : unit.status === "SOLD"
+                            ? "bg-emerald-600 text-white hover:bg-emerald-700"
+                            : unit.status === "BLOCKED"
+                            ? "bg-slate-200 text-slate-600 hover:bg-slate-300"
+                            : "bg-white text-slate-800 hover:bg-[#F0F6FF] hover:text-[#2570E8]";
+
+                        const tooltipText = [
+                          `Unit ${unit.unitNumber} (${unit.unitName} · ${unit.category})`,
+                          `Floor ${unit.floor} · SBUA ${unit.sbuaSqft} sq.ft.`,
+                          `Agreement Value: ${formatCurrency(unit.costSheet.agreementValue)}`,
+                          `Status: ${CARD_STYLES[unit.status].label}${
+                            unit.customerName ? ` — ${unit.customerName}` : ""
+                          }`,
+                        ].join(" | ");
+
+                        return (
+                          <td
+                            key={unit.unitNumber}
+                            className={`p-0 border-r border-slate-200 ${
+                              isStudioStart ? "border-l-2 border-l-[#3B8CFF]" : ""
+                            }`}
+                          >
+                            <button
+                              type="button"
+                              title={tooltipText}
+                              onClick={() => setDrawerUnitNumber(unit.unitNumber)}
+                              className={`w-full h-full px-1 py-1.5 flex flex-col items-center justify-center transition cursor-pointer ${cellStyle} ${
+                                hasActiveFilter && !isMatch ? "opacity-20" : "opacity-100"
+                              }`}
+                            >
+                              <span className="text-[11px] font-extrabold leading-none tracking-tight">
+                                {unit.unitNumber}
+                              </span>
+                              <span
+                                className={`text-[8px] font-semibold leading-tight mt-0.5 truncate max-w-[48px] ${
+                                  unit.status === "BOOKED" || unit.status === "SOLD"
+                                    ? "text-white/90"
+                                    : unit.status === "HELD"
+                                    ? "text-slate-800"
+                                    : "text-slate-400"
+                                }`}
+                              >
+                                {shortBuyer || (unit.category === "1BHK" ? "1BHK" : "STD")}
+                              </span>
+                            </button>
+                          </td>
+                        );
+                      })}
+
+                      {/* Right Floor Summary */}
+                      <td className="px-2 py-1.5 bg-slate-50 border-l border-slate-300 text-right text-[10px] font-bold text-slate-700 whitespace-nowrap">
+                        <span className="text-[#2570E8]">{availableCount}</span>
+                        <span className="text-slate-400">/{totalOnFloor}</span>
+                      </td>
+                    </tr>
+                  );
+                })}
+              </tbody>
+            </table>
+          </div>
+        </div>
+      ) : filteredUnits.length === 0 ? (
         <div className="bg-white rounded-2xl border border-slate-200 shadow-2xs p-14 text-center">
           <p className="text-slate-400 text-sm font-medium">No units match the current filters.</p>
           <button

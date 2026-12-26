@@ -158,18 +158,18 @@ export function getFloorBandPricing(floor: number, category: AxioUnitCategory): 
 } {
   const base = category === "1BHK" ? 6000000 : 5000000;
   if (floor <= 5) {
-    return { label: "1st – 5th Floor (Base)", basicValue: base, floorPlcPercent: 0 };
+    return { label: "1st – 5th Floor", basicValue: base, floorPlcPercent: 0 };
   }
   if (floor <= 10) {
-    return { label: "6th – 10th Floor (5% Floor PLC)", basicValue: base, floorPlcPercent: 5 };
+    return { label: "6th – 10th Floor", basicValue: base, floorPlcPercent: 5 };
   }
   if (floor <= 15) {
-    return { label: "11th – 15th Floor (7.5% Floor PLC)", basicValue: base, floorPlcPercent: 7.5 };
+    return { label: "11th – 15th Floor", basicValue: base, floorPlcPercent: 7.5 };
   }
   if (floor <= 17) {
-    return { label: "16th – 17th Floor (10% Floor PLC)", basicValue: base, floorPlcPercent: 10 };
+    return { label: "16th – 17th Floor", basicValue: base, floorPlcPercent: 10 };
   }
-  return { label: "18th – 19th Floor (15% Floor PLC)", basicValue: base, floorPlcPercent: 15 };
+  return { label: "18th – 19th Floor", basicValue: base, floorPlcPercent: 15 };
 }
 
 export function calculateAxioCostSheet(
